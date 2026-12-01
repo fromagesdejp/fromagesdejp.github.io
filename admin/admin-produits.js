@@ -342,7 +342,12 @@
         return chargerLib().then(function () {
           return window.html2pdf().set({ margin: 8, filename: 'Liste des fromages.pdf', image: { type: 'jpeg', quality: 0.9 },
             html2canvas: { scale: 2, useCORS: true }, jsPDF: { unit: 'mm', format: 'a4' }, pagebreak: { mode: ['css', 'legacy'] } })
-            .from(boite.firstChild).outputPdf('blob');
+            .from(boite.firstChild).toPdf().get('pdf').then(function (pdf) {
+            // Numéro de page en bas de chaque page : 1/3, 2/3, 3/3
+            var n = pdf.internal.getNumberOfPages(), L = pdf.internal.pageSize.getWidth(), H = pdf.internal.pageSize.getHeight();
+            pdf.setFont('helvetica', 'normal'); pdf.setFontSize(10); pdf.setTextColor(90, 110, 120);
+            for (var i = 1; i <= n; i++) { pdf.setPage(i); pdf.text(i + '/' + n, L / 2, H - 3.5, { align: 'center' }); }
+            }).outputPdf('blob');
         }).then(function (blob) {
           // Téléchargement immédiat sur l'appareil (sauf mise à jour automatique)
           if (!silencieux) {
