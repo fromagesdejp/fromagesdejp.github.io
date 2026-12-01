@@ -179,7 +179,7 @@
       h += '<h2 class="acc-titre">Mails</h2><div class="acc-bloc">' +
         ligne('data-ouverture', 'mail', 'Envoyer le mail d’ouverture', 'Aux gourmets qui ne l’ont pas encore reçu') +
         '</div><p class="acc-auto">Envoyés tout seuls :' +
-        ['confirmation de chaque commande', 'mail d’ouverture', 'rappel 3 jours avant', 'rappel la veille', 'montant exact à la validation'].map(function (t) { return '<span>' + ico('ok') + t + '</span>'; }).join('') + '</p>';
+        ['confirmation de chaque commande', 'mail d’ouverture', 'rappels avant la fin (réglables)', 'montant exact à la validation'].map(function (t) { return '<span>' + ico('ok') + t + '</span>'; }).join('') + '</p>';
 
       app.innerHTML = h;
       if (window.FJP_CARTE_MA_COMMANDE) window.FJP_CARTE_MA_COMMANDE();

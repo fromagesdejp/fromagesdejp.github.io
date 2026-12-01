@@ -32,6 +32,13 @@
     }
     return new Date(t).toISOString();
   }
+  // Rappels proposés, en heures avant la fin de commande
+  var RAPPELS = [168, 120, 72, 48, 24, 12, 3];
+  function libRappel(h) {
+    if (h % 168 === 0) return h === 168 ? '1 semaine' : (h / 168) + ' semaines';
+    if (h % 24 === 0) return h === 24 ? '24 h' : (h / 24) + ' jours';
+    return h + ' h';
+  }
   function val(id) { var e = document.getElementById(id); return e ? e.value.trim() : ''; }
 
   function vueCampagnes() {
@@ -120,6 +127,28 @@
           '<div class="champ"><label for="c-proch">Prochaine commande (facultatif)</label><input id="c-proch" type="date" value="' + esc(c.prochaine_commande || '') + '"></div></div>' +
           '<button class="bouton" type="button" data-enr-camp="' + c.id + '">Enregistrer</button>' +
           '<p style="font-size:13px;color:var(--texte-doux);margin:8px 0 0">Heures de Paris. La campagne s’ouvre et se ferme toute seule à ces heures.</p></section>';
+
+        // Rappels par mail avant la fin de commande (réglables pour chaque campagne)
+        if (Array.isArray(c.rappels)) {
+          var rap = c.rappels.slice().sort(function (a, b) { return b - a; });
+          var choix = RAPPELS.slice();
+          rap.forEach(function (x) { if (choix.indexOf(x) < 0) choix.push(x); });
+          choix.sort(function (a, b) { return b - a; });
+          h += '<section class="carte"><h2 style="margin:0 0 6px;font-size:18px">Rappels par mail</h2>' +
+            '<p style="margin:0 0 4px;font-size:14px;color:var(--texte-doux)">Avant la fin de commande, aux gourmets invités qui n’ont pas encore commandé. Touchez pour choisir (plusieurs possibles) :</p>' +
+            '<div class="filtres" style="margin:8px 0 4px">' + choix.map(function (x) {
+              return '<button type="button" data-rappel="' + x + '" aria-pressed="' + (rap.indexOf(x) >= 0) + '">' + esc(libRappel(x)) + ' avant</button>';
+            }).join('') + '</div>' +
+            '<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:6px 0 0;font-size:14px">Autre :' +
+              '<input id="r-nb" inputmode="numeric" style="width:64px" placeholder="10">' +
+              '<select id="r-unite" style="width:auto"><option value="24">jours</option><option value="1">heures</option></select> avant' +
+              '<button class="btn clair" type="button" data-rappel-ajout>Ajouter</button></div>' +
+            '<p style="margin:10px 0 0;font-size:14px">' + (!rap.length ? 'Aucun rappel : seul le mail d’ouverture part.'
+              : 'Prévus : ' + rap.map(function (x) {
+                  var m = new Date(new Date(c.cloture).getTime() - x * 3600000);
+                  return '<b>' + esc(m.toLocaleString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Paris' })) + '</b>' + (m.getTime() < Date.now() ? ' (passé)' : '');
+                }).join(', ') + '.') + '</p></section>';
+        }
 
         // Points de livraison
         h += '<section class="carte"><h2 style="margin:0 0 10px;font-size:18px">Points de livraison</h2>';
@@ -234,6 +263,32 @@
             p_source: val('nv-source') ? Number(val('nv-source')) : null, p_ferme_id: Number(val('nv-ferme')) || null, p_nom: nom, p_ouverture: depuisChamp(val('nv-ouv')), p_cloture: clo, p_livraison: val('nv-livr') || null
           } }).then(function (id) { choisie = id; nouvelleOuverte = false; nvFerme = null; try { localStorage.setItem('fjp_campagne', String(id)); } catch (e2) {} return recharger('Campagne préparée : vérifiez les produits et les prix dans « Produits ».'); })
             .catch(function (er) { b.disabled = false; echec(er); });
+          return;
+        }
+        if (d.rappel || d.rappelAjout !== undefined) {
+          var cR = camps.filter(function (y) { return y.id === choisie; })[0];
+          if (!cR) return;
+          var liste = (cR.rappels || []).slice();
+          if (d.rappel) {
+            var hr = Number(d.rappel), i = liste.indexOf(hr);
+            if (i >= 0) liste.splice(i, 1); else liste.push(hr);
+          } else {
+            var nbR = Number(String(val('r-nb')).replace(',', '.')), hA = Math.round(nbR * Number(val('r-unite')));
+            if (!(hA >= 1 && hA <= 720)) { toast('Indiquez un nombre de jours (30 au plus) ou d’heures.'); return; }
+            if (liste.indexOf(hA) >= 0) { toast('Ce rappel est déjà prévu.'); return; }
+            if (liste.length >= 10) { toast('10 rappels au plus.'); return; }
+            liste.push(hA);
+          }
+          liste.sort(function (a, b) { return b - a; });
+          b.disabled = true;
+          api('campagnes?id=eq.' + cR.id, { method: 'PATCH', body: { rappels: liste } }).then(function () {
+            cR.rappels = liste;
+            var garde = {}, ids = ['c-nom', 'c-msg', 'c-ouv', 'c-clo', 'c-livr', 'c-proch'];
+            ids.forEach(function (k) { var el = document.getElementById(k); if (el) garde[k] = el.value; });
+            var y = window.scrollY; dessiner(); window.scrollTo(0, y);
+            ids.forEach(function (k) { var el = document.getElementById(k); if (el && k in garde) el.value = garde[k]; });
+            toast(liste.length ? 'Rappels enregistrés' : 'Plus aucun rappel pour cette campagne');
+          }).catch(function (er) { b.disabled = false; echec(er); });
           return;
         }
         if (d.enrCamp) {

@@ -220,7 +220,7 @@
         '<section class="carte"><h2 style="margin:0 0 10px;font-size:18px">Mails</h2><div class="actions" style="margin:0">' +
         '<button class="bouton" type="button" data-arrivee>Les fromages sont arrivés : prévenir tout le monde</button>' +
         '<button class="bouton second" type="button" data-ouverture>Envoyer le mail d’ouverture aux gourmets qui ne l’ont pas reçu</button></div>' +
-        '<p style="font-size:13px;color:var(--texte-doux);margin:10px 0 0">Automatiques : confirmation à chaque commande, mail à l’ouverture, rappels 3 jours avant et la veille.</p></section>';
+        '<p style="font-size:13px;color:var(--texte-doux);margin:10px 0 0">Automatiques : confirmation à chaque commande, mail à l’ouverture, rappels avant la fin (réglables dans « Campagnes »).</p></section>';
       app.innerHTML = h;
       if (window.FJP_CARTE_MA_COMMANDE) window.FJP_CARTE_MA_COMMANDE();
       app.onclick = function (e) {
