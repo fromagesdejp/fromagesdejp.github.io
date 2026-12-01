@@ -553,7 +553,7 @@
         if (r.mode === 'coupe') p.coupe = true;
       });
       // Pièces vendues entières ou en moitiés (ex. St-Nectaire) : une ligne par affinage (4, 6, 8 semaines…),
-      // le tout compté en entiers pour la ferme, avec le nombre de demis sur la même ligne.
+      // le tout compté en entiers pour la ferme (deux demis = un entier, un seul demi indiqué si leur nombre est impair).
       var MOITIE = /moitié|moitie|demi|½/i;
       function affinage(libelle) {
         return libelle.replace(/(saint|st)[\s-]*nectaire/ig, '').replace(/moitiés?|moities?|demis?|½|entiers?|entières?/ig, '')
@@ -576,10 +576,11 @@
             if (MOITIE.test(l.portion)) parAff[a].demis += l.quantite; else parAff[a].entiers += l.quantite;
           });
           ordre.forEach(function (a) {
-            var x = parAff[a], total = x.entiers + x.demis / 2;
-            produits.push({ nom: p.nom + (a !== 'entier' ? ' — ' + a : ''), coupe: false, poids: 0, pieces: total,
-              details: [esc((x.entiers || !x.demis ? x.entiers + ' entier' + (x.entiers > 1 ? 's' : '') : '') + (x.entiers && x.demis ? ' + ' : '') + (x.demis ? x.demis + ' demi' + (x.demis > 1 ? 's' : '') : ''))],
-              totalTxt: nb(total) + ' entier' + (total > 1 ? 's' : '') });
+            // Deux demis = un entier ; un seul demi affiché si le nombre de demis est impair (JP ajuste lui-même)
+            var x = parAff[a], ent = x.entiers + Math.floor(x.demis / 2), reste = x.demis % 2;
+            var txt = (ent || !reste ? ent + ' entier' + (ent > 1 ? 's' : '') : '') + (ent && reste ? ' + ' : '') + (reste ? '1 demi' : '');
+            produits.push({ nom: p.nom + (a !== 'entier' ? ' — ' + a : ''), coupe: false, poids: 0, pieces: ent + reste / 2,
+              details: [esc(txt)], totalTxt: txt });
           });
         });
         c.produits = produits;
