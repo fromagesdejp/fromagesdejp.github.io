@@ -144,7 +144,7 @@
             '<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6"/><path d="M12 12v6M9 15l3 3 3-3"/></svg>' +
             esc(titrePdf()) + '</button></div>' : '') +
           '<section class="carte"><h1 style="font-size:22px">Produits et prix</h1>' +
-          (campagne ? '<p style="margin:0;color:var(--texte-doux);font-size:14px">Prix de la campagne « ' + esc(campagne.nom) + ' »' + (fermes.length > 1 ? ' (' + esc(nomFerme(fermeCamp)) + ')' : '') + '. Les commandes déjà passées gardent leur prix.</p>'
+          (campagne ? '<p style="margin:0;color:var(--texte-doux);font-size:14px">Prix de la campagne « ' + esc(campagne.nom) + ' »' + (fermes.length > 1 ? ' (' + esc(nomFerme(fermeCamp)) + ')' : '') + '. Un changement de prix met aussi à jour les commandes déjà passées de la campagne (sauf celles déjà validées à la pesée ou payées).</p>'
                     : '<p style="margin:0">Aucune campagne en cours : vous pouvez modifier les fiches des produits, les prix se règlent dans une campagne.</p>') +
           '<div class="actions" style="margin:12px 0 0"><button class="bouton second" type="button" data-nouveau>' + (nouveauOuvert ? 'Fermer' : '+ Nouveau produit') + '</button>' +
             '</div>' +
