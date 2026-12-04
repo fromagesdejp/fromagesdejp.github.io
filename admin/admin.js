@@ -137,7 +137,7 @@
     var b = e.target.closest('[data-camp]'); if (!b) return;
     stocker('fjp_campagne', b.dataset.camp); aller(vueCourante);
   });
-  var VUES_CAMPAGNE = { accueil: 1, commandes: 1, paiements: 1, ferme: 1, produits: 1 };
+  var VUES_CAMPAGNE = { accueil: 1, commandes: 1, paiements: 1, ferme: 1, produits: 1, gourmets: 1 };
   function dessinerBarreCamp(vue) {
     if (campagnes.length < 2 || !VUES_CAMPAGNE[vue]) { barreCamp.hidden = true; barreCamp.innerHTML = ''; return; }
     barreCamp.hidden = false;
@@ -358,7 +358,91 @@
 
   // ---------- Gourmets ----------
   function vueGourmets() {
-    return api('gourmets?select=id,numero,prenom,nom,email,email2,telephone,ville_habituelle,actif,jeton,jeton_cree_le&order=actif.desc,nom,prenom').then(function (gs) {
+    return Promise.all([
+      api('gourmets?select=id,numero,prenom,nom,email,email2,telephone,ville_habituelle,actif,jeton,jeton_cree_le,created_at&order=actif.desc,nom,prenom'),
+      api('commandes?select=id,gourmet_id,campagne_id,montant,paye,prete_le,created_at&statut=eq.validee'),
+      api('campagnes?select=id,nom,cloture,statut,exclus,ferme:fermes(nom)&order=cloture.desc'),
+      // Réglage de l'alerte « gourmet inactif » (absent tant que la base n'est pas mise à jour)
+      api('reglages?select=alerte_mois,alerte_campagnes&id=eq.1').then(function (r) { return r[0] || {}; }, function () { return null; })
+    ]).then(function (rr) {
+      var gs = rr[0], cmdsG = rr[1], camps = rr[2], alerte = rr[3];
+      var plusieursFermes = camps.some(function (c) { return c.ferme && camps[0].ferme && c.ferme.nom !== camps[0].ferme.nom; });
+      var campDe = {}; camps.forEach(function (c) { campDe[c.id] = c; });
+      var cmdDe = {}; // cmdDe[gourmet][campagne] = commande
+      cmdsG.forEach(function (c) { (cmdDe[c.gourmet_id] = cmdDe[c.gourmet_id] || {})[c.campagne_id] = c; });
+      var filtreG = 'tous';   // tous | oui | non | alerte
+      var histo = null;       // gourmet dont l'historique est ouvert
+      function invite(g, c) { return g.actif && (c.exclus || []).indexOf(g.id) < 0; }
+      // Inactivité : depuis la dernière commande (ou l'inscription), mois écoulés et campagnes manquées
+      function inactivite(g) {
+        var mes = cmdDe[g.id] || {}, ref = null;
+        Object.keys(mes).forEach(function (cid) { var d = mes[cid].created_at; if (!ref || d > ref) ref = d; });
+        var jamais = !ref; if (!ref) ref = g.created_at;
+        var mois = Math.floor((Date.now() - new Date(ref).getTime()) / (30.44 * 86400000));
+        var manquees = camps.filter(function (c) { return (c.statut === 'cloturee' || c.statut === 'terminee') && c.cloture > ref && invite(g, c) && !mes[c.id]; }).length;
+        var r = { jamais: jamais, mois: mois, manquees: manquees, alerte: '' };
+        if (alerte && g.actif) {
+          var parMois = alerte.alerte_mois && mois >= alerte.alerte_mois, parCamp = alerte.alerte_campagnes && manquees >= alerte.alerte_campagnes;
+          if (parMois || parCamp) {
+            r.alerte = jamais ? 'Jamais commandé' + (parMois ? ' (inscrit il y a ' + mois + ' mois)' : ' (' + manquees + ' campagne' + (manquees > 1 ? 's' : '') + ')')
+              : parMois ? 'Aucune commande depuis ' + mois + ' mois' : manquees + ' campagnes de suite sans commande';
+          }
+        }
+        return r;
+      }
+      function etatCampagne(g) {
+        if (!campagne) return null;
+        var c = (cmdDe[g.id] || {})[campagne.id];
+        if (c) return { cle: 'oui', html: '<span class="g-etat oui">✓ ' + esc(prix(c.montant)) + '</span>' };
+        if (invite(g, campagne)) return { cle: 'non', html: '<span class="g-etat non">Pas encore</span>' };
+        return { cle: 'hors', html: g.actif ? '<span class="g-etat hors">Non invité</span>' : '' };
+      }
+      function resumeCampagne() {
+        if (!campagne) return '';
+        var invites = gs.filter(function (g) { return invite(g, campagne); });
+        var ont = gs.filter(function (g) { return (cmdDe[g.id] || {})[campagne.id]; });
+        var total = ont.reduce(function (a, g) { return a + Number(cmdDe[g.id][campagne.id].montant || 0); }, 0);
+        var base = Math.max(invites.length, ont.length) || 1, pc = Math.round(100 * ont.length / base);
+        var R = 34, C = 2 * Math.PI * R;
+        var nbAlerte = alerte ? gs.filter(function (g) { return inactivite(g).alerte; }).length : 0;
+        function pil(cle, txt) { return '<button type="button" data-filtre-g="' + cle + '" aria-pressed="' + (filtreG === cle) + '">' + txt + '</button>'; }
+        return '<section class="carte g-resume"><div class="g-anneau"><svg viewBox="0 0 80 80" width="88" height="88" aria-hidden="true">' +
+          '<circle cx="40" cy="40" r="' + R + '" fill="none" stroke="#E3F4F5" stroke-width="9"/>' +
+          '<circle cx="40" cy="40" r="' + R + '" fill="none" stroke="var(--canard)" stroke-width="9" stroke-linecap="round" stroke-dasharray="' + (C * pc / 100).toFixed(1) + ' ' + C.toFixed(1) + '" transform="rotate(-90 40 40)"/></svg>' +
+          '<div><b>' + ont.length + '</b><small>sur ' + invites.length + '</small></div></div>' +
+          '<div style="min-width:0"><div class="g-resume-titre">' + esc(campagne.nom) + '</div>' +
+          '<div style="font-size:14px;color:var(--texte-doux)">' + (plusieursFermes && campagne.ferme ? esc(campagne.ferme.nom) + ' · ' : '') + esc(STATUTS[campagne.statut] || '') + '</div>' +
+          '<div style="margin-top:4px;font-size:15px"><b>' + ont.length + ' gourmet' + (ont.length > 1 ? 's ont' : ' a') + ' commandé</b> · ' + esc(prix(total)) + '</div>' +
+          '<div style="font-size:14px;color:var(--texte-doux)">' + (invites.length - ont.length > 0 ? (invites.length - ont.length) + ' pas encore' : 'Tous les invités ont commandé 🎉') + '</div></div></section>' +
+          '<div class="filtres">' + pil('tous', 'Tous') + pil('oui', '✓ Ont commandé (' + ont.length + ')') +
+          pil('non', 'Pas encore (' + Math.max(0, invites.length - invites.filter(function (g) { return (cmdDe[g.id] || {})[campagne.id]; }).length) + ')') +
+          (alerte ? pil('alerte', '⚠️ Inactifs (' + nbAlerte + ')') : '') + '</div>';
+      }
+      function carteAlerte() {
+        if (!alerte) return '';
+        var actif = alerte.alerte_mois || alerte.alerte_campagnes;
+        return '<details class="carte g-alerte-reglage"' + (actif ? '' : '') + '><summary>⚠️ Alerte « gourmet inactif » : ' +
+          (actif ? esc([alerte.alerte_mois ? alerte.alerte_mois + ' mois' : '', alerte.alerte_campagnes ? alerte.alerte_campagnes + ' campagne' + (alerte.alerte_campagnes > 1 ? 's' : '') : ''].filter(Boolean).join(' ou ')) : 'désactivée') + '</summary>' +
+          '<p style="margin:8px 0;font-size:14px;color:var(--texte-doux)">Un gourmet actif est signalé ⚠️ s’il n’a rien commandé depuis… (laisser vide pour ne pas utiliser un critère)</p>' +
+          '<div class="grille2"><div class="champ"><label for="al-mois">Nombre de mois</label><input id="al-mois" type="number" min="1" max="60" inputmode="numeric" value="' + (alerte.alerte_mois || '') + '" placeholder="Ex. 6"></div>' +
+          '<div class="champ"><label for="al-camp">ou nombre de campagnes de suite</label><input id="al-camp" type="number" min="1" max="50" inputmode="numeric" value="' + (alerte.alerte_campagnes || '') + '" placeholder="Ex. 3"></div></div>' +
+          '<button class="btn" type="button" id="al-enr">Enregistrer</button></details>';
+      }
+      function historique(g) {
+        var mes = cmdDe[g.id] || {}, ina = inactivite(g);
+        var liste = camps.filter(function (c) { return c.statut !== 'preparation' && (mes[c.id] || (invite(g, c) && c.cloture > g.created_at)); });
+        var nb = Object.keys(mes).length, total = Object.keys(mes).reduce(function (a, k) { return a + Number(mes[k].montant || 0); }, 0);
+        var h = '<div class="detail g-histo"><p style="margin:0 0 8px"><b>Historique de ' + esc(g.prenom) + '</b><br><small>Gourmet depuis le ' + esc(dateCourte(g.created_at)) + ' · ' +
+          nb + ' commande' + (nb > 1 ? 's' : '') + (nb ? ' · ' + esc(prix(total)) + ' en tout' : '') + '<br>' +
+          (ina.jamais ? 'Aucune commande pour l’instant' : 'Dernière commande il y a ' + (ina.mois ? ina.mois + ' mois' : 'moins d’un mois') + (ina.manquees ? ' · ' + ina.manquees + ' campagne' + (ina.manquees > 1 ? 's' : '') + ' sans commande depuis' : '')) + '</small></p>';
+        if (!liste.length) h += '<p style="margin:0;font-size:14px">Pas encore de campagne.</p>';
+        else h += '<ul class="g-histo-liste">' + liste.map(function (c) {
+          var co = mes[c.id];
+          return '<li class="' + (co ? 'oui' : 'non') + '"><span><b>' + esc(c.nom) + '</b><small>' + (plusieursFermes && c.ferme ? esc(c.ferme.nom) + ' · ' : '') + 'fin le ' + esc(dateCourte(c.cloture)) + '</small></span>' +
+            '<span class="g-histo-mt">' + (co ? esc(prix(co.montant)) + '<small>' + (co.paye ? 'payé' : co.prete_le ? 'à payer' : c.statut === 'ouverte' ? 'en cours' : 'à peser') + '</small>' : '—<small>' + (c.statut === 'ouverte' ? 'pas encore' : 'rien commandé') + '</small>') + '</span></li>';
+        }).join('') + '</ul>';
+        return h + '</div>';
+      }
       var dernierLien = null; // { id, url }
       var menuOuvert = null;  // gourmet dont les autres actions sont affichées
       var recherche = '';     // texte tapé dans « Chercher un gourmet »
@@ -375,18 +459,25 @@
           '<div class="champ"><label for="g-ville">Ville de livraison</label><input id="g-ville" list="villes"></div></div>' +
           '<datalist id="villes">' + points.map(function (p) { return '<option value="' + esc(p.ville) + '">'; }).join('') + '</datalist>' +
           '<button class="bouton" type="submit">Ajouter et créer son lien</button></form></details>';
+        h = resumeCampagne() + h + carteAlerte();
         var q = sansAccents(recherche.trim());
         var vus = gs.filter(function (g) {
+          if (filtreG !== 'tous') {
+            if (filtreG === 'alerte') { if (!inactivite(g).alerte) return false; }
+            else { var et = etatCampagne(g); if (!et || et.cle !== filtreG) return false; }
+          }
           return !q || sansAccents([g.prenom, g.nom, g.email, g.email2, g.ville_habituelle, g.telephone].join(' ')).indexOf(q) >= 0;
         });
         h += '<div class="champ g-cherche"><label for="g-cherche">Chercher un gourmet</label>' +
           '<input id="g-cherche" type="search" value="' + esc(recherche) + '" placeholder="Nom, prénom, e-mail ou ville" autocomplete="off"></div>';
-        h += '<h2 style="margin:8px 16px;font-size:17px">' + (q ? vus.length + ' résultat' + (vus.length > 1 ? 's' : '') + ' sur ' + gs.length
+        h += '<h2 style="margin:8px 16px;font-size:17px">' + (q || filtreG !== 'tous' ? vus.length + ' résultat' + (vus.length > 1 ? 's' : '') + ' sur ' + gs.length
           : gs.filter(function (g) { return g.actif; }).length + ' gourmets actifs') + '</h2><div class="liste">';
-        if (q && !vus.length) h += '<div class="ligne"><span class="txt">Personne ne correspond à « ' + esc(recherche) + ' ».</span></div>';
+        if (!vus.length) h += '<div class="ligne"><span class="txt">' + (q ? 'Personne ne correspond à « ' + esc(recherche) + ' ».' : 'Personne dans cette liste.') + '</span></div>';
         vus.forEach(function (g) {
           var ouvert = menuOuvert === g.id;
+          var et = etatCampagne(g), ina = inactivite(g);
           h += '<div><div class="ligne g-ligne"' + (g.actif ? '' : ' style="opacity:.55"') + '><span class="txt"><b>' + esc(nomG(g)) + (g.actif ? '' : ' (inactif)') + '</b>' +
+            ((et && et.html) || ina.alerte ? '<span class="g-etats">' + (et ? et.html : '') + (ina.alerte ? '<span class="g-etat alerte">⚠️ ' + esc(ina.alerte) + '</span>' : '') + '</span>' : '') +
             '<small>' + esc([g.email, g.email2, g.ville_habituelle].filter(Boolean).join(' · ')) + '<br>' + (g.jeton_cree_le ? 'Lien créé le ' + esc(dateCourte(g.jeton_cree_le)) : 'Pas encore de lien') + '</small></span>' +
             '<span class="g-actions">' +
             (g.actif && g.jeton ? '<button class="btn petit" type="button" data-bon="' + g.id + '">Commander</button>' : '') +
@@ -397,9 +488,11 @@
                 (g.jeton && window.FJP_WA ? window.FJP_WA.bouton(g.telephone, window.FJP_WA.messages.lien(g, campagne), 'Envoyer le lien par WhatsApp', 'g-wa') : '') +
                 (g.jeton ? '<button type="button" data-voir="' + g.id + '">Voir le lien</button>' : '') +
                 '<button type="button" data-lien="' + g.id + '">' + (g.jeton_cree_le ? 'Nouveau lien' : 'Créer le lien') + '</button>' : '') +
+              '<button type="button" data-histo="' + g.id + '">' + (histo === g.id ? 'Fermer l’historique' : 'Historique') + '</button>' +
               '<button type="button" data-modifier="' + g.id + '">Modifier</button>' +
               '<button type="button" class="' + (g.actif ? 'rouge' : '') + '" data-actif="' + g.id + '">' + (g.actif ? 'Désactiver' : 'Réactiver') + '</button></div>';
           }
+          if (histo === g.id) h += historique(g);
           if (edition === g.id) {
             h += '<form class="detail" id="form-modif">' +
               '<div class="grille2"><div class="champ"><label for="m-prenom">Prénom</label><input id="m-prenom" required value="' + esc(g.prenom) + '"></div>' +
@@ -480,6 +573,21 @@
       }
       dessiner();
       app.onclick = function (e) {
+        var fg = e.target.closest('[data-filtre-g]');
+        if (fg) { filtreG = fg.dataset.filtreG; menuOuvert = null; dessiner(); return; }
+        var hi = e.target.closest('[data-histo]');
+        if (hi) { histo = histo === hi.dataset.histo ? null : hi.dataset.histo; dessiner(); return; }
+        if (e.target.id === 'al-enr') {
+          var lireN = function (id) { var v = parseInt(document.getElementById(id).value, 10); return v > 0 ? v : null; };
+          var corpsA = { alerte_mois: lireN('al-mois'), alerte_campagnes: lireN('al-camp') };
+          e.target.disabled = true;
+          api('reglages?id=eq.1', { method: 'PATCH', body: corpsA }).then(function () {
+            alerte = corpsA; dessiner();
+            var n = gs.filter(function (g) { return inactivite(g).alerte; }).length;
+            toast(corpsA.alerte_mois || corpsA.alerte_campagnes ? 'Alerte enregistrée : ' + n + ' gourmet' + (n > 1 ? 's' : '') + ' signalé' + (n > 1 ? 's' : '') : 'Alerte désactivée');
+          }).catch(function (err) { e.target.disabled = false; toast('Erreur : ' + esc(err.message)); });
+          return;
+        }
         var l = e.target.closest('[data-lien]');
         if (l) {
           var g = gs.filter(function (x) { return x.id === l.dataset.lien; })[0];

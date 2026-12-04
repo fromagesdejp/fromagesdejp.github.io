@@ -74,3 +74,30 @@
 a.btn.wa { display: inline-flex; align-items: center; justify-content: center; background: #1FA855; border-color: #1FA855; color: #fff; text-decoration: none; }
 a.btn.wa:hover, a.btn.wa:focus-visible { background: #178C46; border-color: #178C46; color: #fff; }
 .g-menu a.btn.wa { width: 100%; }
+
+/* Gourmets : qui a commandé, historique, alerte (04/12) */
+.g-resume { display: flex; gap: 14px; align-items: center; }
+.g-anneau { position: relative; flex-shrink: 0; width: 88px; height: 88px; }
+.g-anneau > div { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; line-height: 1.05; }
+.g-anneau b { font-size: 24px; color: var(--canard-fonce); }
+.g-anneau small { font-size: 12px; color: var(--texte-doux); }
+.g-resume-titre { font-size: 18px; font-weight: 800; }
+.g-etats { display: flex; flex-wrap: wrap; gap: 4px; margin: 3px 0 2px; }
+.g-etat { display: inline-block; font-size: 12px; font-weight: 800; border-radius: 999px; padding: 1px 9px; }
+.g-etat.oui { background: #DFF3E4; color: #1E6B34; }
+.g-etat.non { background: #EEF1F2; color: var(--texte-doux); }
+.g-etat.hors { background: transparent; color: var(--texte-doux); border: 1px dashed var(--bord); }
+.g-etat.alerte { background: #FFF1D6; color: #8A5A00; }
+.g-alerte-reglage summary { cursor: pointer; font-weight: 800; color: var(--canard-fonce); }
+.g-histo-liste { list-style: none; margin: 0; padding: 0; }
+.g-histo-liste li { display: flex; justify-content: space-between; gap: 10px; padding: 7px 0; border-top: 1px solid #EEF1F2; }
+.g-histo-liste li span { display: flex; flex-direction: column; min-width: 0; }
+.g-histo-liste li small { font-size: 12px; color: var(--texte-doux); font-weight: 600; }
+.g-histo-liste li.non { opacity: .65; }
+.g-histo-mt { text-align: right; font-weight: 800; flex-shrink: 0; }
+
+/* Produits : photo (04/12) */
+.etiquette-champ { display: block; font-weight: 700; font-size: 14px; margin-bottom: 6px; }
+.pr-photo { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+.pr-photo img { width: 110px; height: 110px; object-fit: cover; border-radius: 14px; border: 1px solid var(--bord); }
+.pr-photo-vide { width: 110px; height: 110px; border-radius: 14px; border: 2px dashed var(--bord); display: flex; align-items: center; justify-content: center; text-align: center; font-size: 12px; color: var(--texte-doux); padding: 6px; }

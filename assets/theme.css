@@ -53,3 +53,14 @@ button:focus-visible, a:focus-visible { outline: 3px solid var(--fromage); outli
 .choix-ferme .point { margin-bottom: 8px; }
 .choix-ferme small.deja { color: #1E7A46; font-weight: 700; }
 .choix-ferme small.pas-encore { color: #8A5A00; font-weight: 700; }
+
+/* Photo et description des produits (04/12) */
+.produit-photo { padding: 0; border: none; background: none; cursor: zoom-in; flex-shrink: 0; border-radius: 12px; }
+.produit-photo img { width: 64px; height: 64px; border-radius: 12px; object-fit: cover; display: block; }
+.produit-info { white-space: pre-line; }
+.produit-info.longue { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; cursor: pointer; }
+.produit-info.longue::after { content: ''; }
+.produit-info.longue.ouverte { display: block; -webkit-line-clamp: unset; }
+.zoom-photo { position: fixed; inset: 0; z-index: 1000; background: rgba(10, 30, 36, .88); display: flex; align-items: center; justify-content: center; padding: 16px; cursor: zoom-out; }
+.zoom-photo img { max-width: 100%; max-height: 100%; border-radius: 14px; }
+.zoom-photo button { position: absolute; top: 12px; right: 14px; width: 44px; height: 44px; border-radius: 50%; border: none; background: #fff; font-size: 26px; line-height: 1; cursor: pointer; }

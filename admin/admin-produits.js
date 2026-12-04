@@ -97,7 +97,12 @@
           '<div class="grille2"><div class="champ"><label for="' + pfx + 'nom">Nom</label><input id="' + pfx + 'nom" value="' + esc(pr.nom || '') + '" required></div>' +
           '<div class="champ"><label for="' + pfx + 'cat">Rubrique</label><select id="' + pfx + 'cat">' +
           cats.map(function (c) { return '<option value="' + c.id + '"' + (c.id === pr.categorie_id ? ' selected' : '') + '>' + esc(c.nom) + '</option>'; }).join('') + '</select></div></div>' +
-          '<div class="champ"><label for="' + pfx + 'desc">Description courte</label><input id="' + pfx + 'desc" value="' + esc(pr.description || '') + '" placeholder="Ex. : 2 mois d’affinage"></div>' +
+          '<div class="champ"><label for="' + pfx + 'desc">Description (affichée sur le bon de commande)</label><textarea id="' + pfx + 'desc" rows="3" placeholder="Ex. : 2 mois d’affinage, pâte souple, goût de noisette…">' + esc(pr.description || '') + '</textarea></div>' +
+          (pr.id ? '<div class="champ"><span class="etiquette-champ">Photo (affichée sur le bon de commande)</span><div class="pr-photo">' +
+            (pr.photo_url ? '<img src="' + esc(pr.photo_url) + '" alt="Photo de ' + esc(pr.nom) + '">' : '<div class="pr-photo-vide">Pas de photo :<br>le pictogramme du lait est affiché</div>') +
+            '<div style="display:flex;flex-direction:column;gap:6px"><label class="btn clair" style="cursor:pointer">' + (pr.photo_url ? 'Changer la photo' : '📷 Ajouter une photo') +
+            '<input type="file" accept="image/*" data-photo="' + pr.id + '" style="display:none"></label>' +
+            (pr.photo_url ? '<button class="btn clair rouge" type="button" data-photo-sup="' + pr.id + '">Retirer la photo</button>' : '') + '</div></div></div>' : '') +
           '<div class="grille2"><div class="champ"><label for="' + pfx + 'lait">Lait / type</label><select id="' + pfx + 'lait">' + options(LAITS, pr.lait) + '</select></div>' +
           '<div class="champ"><label for="' + pfx + 'cru">Lait cru ?</label><select id="' + pfx + 'cru">' +
           '<option value=""' + (pr.lait_cru == null ? ' selected' : '') + '>Non précisé</option><option value="oui"' + (pr.lait_cru === true ? ' selected' : '') + '>Lait cru</option>' +
@@ -198,7 +203,8 @@
             var autreFerme = cid && pr.ferme_id !== fermeCamp && !o;
             var etat = !cid || autreFerme ? '' : (!o ? 'Pas proposé' : (o.retire ? 'Retiré' : 'Proposé'));
             h += '<div><div class="ligne" style="flex-wrap:wrap">' +
-              (PICTOS[pr.lait] ? '<img src="../images/lait-' + PICTOS[pr.lait] + '.png" alt="" width="36" height="36" style="border-radius:9px;background:#E3F4F5;flex-shrink:0">' : '') +
+              (pr.photo_url ? '<img src="' + esc(pr.photo_url) + '" alt="" width="36" height="36" style="border-radius:9px;object-fit:cover;flex-shrink:0">'
+                : PICTOS[pr.lait] ? '<img src="../images/lait-' + PICTOS[pr.lait] + '.png" alt="" width="36" height="36" style="border-radius:9px;background:#E3F4F5;flex-shrink:0">' : '') +
               '<span class="txt"><b>' + esc(pr.nom) + '</b>' +
               '<small>' + esc(LAITS[pr.lait] || '') + (pr.transport ? '' : ' · prix net livré') + (cid && o ? '<br>' + esc(resume(pr, o)) : '') + '</small></span>' +
               (etat ? '<span class="pastille' + (etat === 'Proposé' ? ' discrete' : '') + '">' + etat + '</span>' : '') +
@@ -252,6 +258,42 @@
         if (zf) zf.ontoggle = function () { fermesOuvert = zf.open; };
       }
 
+      // ---------- Photo d'un produit : réduite sur le téléphone, puis envoyée dans le stockage ----------
+      function reduirePhoto(fichier) {
+        return new Promise(function (ok, ko) {
+          var url = URL.createObjectURL(fichier), im = new Image();
+          im.onload = function () {
+            var max = 1200, k = Math.min(1, max / Math.max(im.naturalWidth, im.naturalHeight));
+            var cv = document.createElement('canvas'); cv.width = Math.round(im.naturalWidth * k); cv.height = Math.round(im.naturalHeight * k);
+            cv.getContext('2d').drawImage(im, 0, 0, cv.width, cv.height);
+            URL.revokeObjectURL(url);
+            cv.toBlob(function (b) { if (b) ok(b); else ko(new Error('photo illisible')); }, 'image/jpeg', 0.82);
+          };
+          im.onerror = function () { URL.revokeObjectURL(url); ko(new Error('ce fichier n’est pas une photo lisible')); };
+          im.src = url;
+        });
+      }
+      function envoyerPhoto(prId, fichier) {
+        var C = window.CONFIG, nom = 'produits/' + prId + '-' + Date.now() + '.jpg';
+        toast('Envoi de la photo…');
+        return reduirePhoto(fichier).then(function (blob) {
+          // (l'appel à la base renouvelle la connexion si besoin, avant l'envoi du fichier)
+          return api('produits?id=eq.' + prId + '&select=id').then(function () {
+            var sess = {}; try { sess = JSON.parse(localStorage.getItem('fjp_admin') || '{}'); } catch (e) {}
+            return fetch(C.supabaseUrl + '/storage/v1/object/documents/' + nom, {
+              method: 'POST', headers: { 'apikey': C.supabaseKey, 'Authorization': 'Bearer ' + sess.access_token, 'Content-Type': 'image/jpeg', 'x-upsert': 'true' }, body: blob
+            });
+          });
+        }).then(function (r) {
+          if (!r.ok) return r.text().then(function (t) { throw new Error('envoi refusé (' + r.status + ') ' + t.slice(0, 80)); });
+          return api('produits?id=eq.' + prId, { method: 'PATCH', body: { photo_url: C.supabaseUrl + '/storage/v1/object/public/documents/' + nom } });
+        }).then(function () { return recharger('Photo enregistrée'); }).catch(echec);
+      }
+      app.onchange = function (e) {
+        var inp = e.target.closest && e.target.closest('[data-photo]');
+        if (inp && inp.files && inp.files[0]) envoyerPhoto(Number(inp.dataset.photo), inp.files[0]);
+      };
+
       function recharger(msg) {
         return Promise.all([
           api('produits?select=*&order=ordre,id'),
@@ -304,7 +346,7 @@
           h += '<div style="font-size:18px;font-weight:800;color:#0B6E78;margin:16px 0 6px;page-break-after:avoid">' + esc(c.nom) + '</div>';
           ps.forEach(function (pr) {
             var o = offreDe[pr.id];
-            var img = PICTOS[pr.lait] ? '../images/lait-' + PICTOS[pr.lait] + '.png' : '';
+            var img = pr.photo_url || (PICTOS[pr.lait] ? '../images/lait-' + PICTOS[pr.lait] + '.png' : '');
             var infos = [pr.description, pr.aop, pr.lait_cru === true ? 'lait cru' : (pr.lait_cru === false ? 'lait pasteurisé' : '')].filter(Boolean).join(' · ');
             h += '<div style="display:flex;gap:12px;border:1px solid #E2E8EA;border-radius:12px;padding:10px;margin-bottom:8px;page-break-inside:avoid">' +
               (img ? '<img src="' + img + '" style="width:48px;height:48px;border-radius:10px;background:#E3F4F5">' : '<div style="width:48px"></div>') +
@@ -468,6 +510,11 @@
           return;
         }
         if (d.ouvrirPr) { ouvert = ouvert === Number(d.ouvrirPr) ? null : Number(d.ouvrirPr); dessiner(); return; }
+        if (d.photoSup) {
+          if (!window.confirm('Retirer la photo de ce produit ? Le pictogramme du lait sera affiché à la place.')) return;
+          api('produits?id=eq.' + d.photoSup, { method: 'PATCH', body: { photo_url: null } }).then(function () { return recharger('Photo retirée'); }).catch(echec);
+          return;
+        }
         if (d.ficheEnr) {
           var f = lireFiche('pr' + d.ficheEnr + '-');
           if (!f.nom) { toast('Indiquez le nom du produit.'); return; }

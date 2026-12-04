@@ -323,9 +323,10 @@
         if (pr.lait_cru === true) infos.push('lait cru'); else if (pr.lait_cru === false) infos.push('lait pasteurisé');
         var desc = [pr.description, infos.join(' · ')].filter(Boolean).join(' · ');
         h += '<article class="produit"><div class="produit-tete">';
-        if (img) h += '<img src="' + esc(img) + '" alt="" loading="lazy">';
+        if (pr.photo_url) h += '<button type="button" class="produit-photo" data-zoom="' + esc(pr.photo_url) + '" aria-label="Agrandir la photo : ' + esc(pr.nom) + '"><img src="' + esc(img) + '" alt="" loading="lazy"></button>';
+        else if (img) h += '<img src="' + esc(img) + '" alt="" loading="lazy">';
         h += '<div><div class="produit-nom">' + esc(pr.nom) + '</div>';
-        if (desc) h += '<div class="produit-info">' + esc(desc) + '</div>';
+        if (desc) h += '<div class="produit-info' + (desc.length > 110 ? ' longue" data-plus title="Toucher pour tout lire' : '') + '">' + esc(desc) + '</div>';
         var past = '';
         if (pr.nouveau) past += '<span class="pastille">Nouveau</span>';
         if (pr.si_disponible) past += '<span class="pastille discrete">Si disponible</span>';
@@ -482,7 +483,7 @@
      bloc.categories.forEach(function (cat) {
       h += '<div style="font-size:18px;font-weight:800;color:#0B6E78;margin:16px 0 6px;page-break-after:avoid">' + esc(cat.nom) + '</div>';
       cat.produits.forEach(function (pr) {
-        var img = PICTOS[pr.lait] ? 'images/lait-' + PICTOS[pr.lait] + '.png' : '';
+        var img = pr.photo_url || (PICTOS[pr.lait] ? 'images/lait-' + PICTOS[pr.lait] + '.png' : '');
         var infos = [pr.description, pr.aop, pr.lait_cru === true ? 'lait cru' : (pr.lait_cru === false ? 'lait pasteurisé' : '')].filter(Boolean).join(' · ');
         h += '<div style="display:flex;gap:12px;border:1px solid #E2E8EA;border-radius:12px;padding:10px;margin-bottom:8px;page-break-inside:avoid">' +
           (img ? '<img src="' + img + '" style="width:48px;height:48px;border-radius:10px;background:#E3F4F5">' : '<div style="width:48px"></div>') +
@@ -530,6 +531,19 @@
       window.alert('La liste n’a pas pu être préparée. Vérifiez votre connexion Internet et réessayez.');
     }).then(function () { boite.remove(); bouton.disabled = false; texte.textContent = libellePdf(); });
   }
+
+  // Photo d'un produit en grand, et description longue dépliée
+  document.addEventListener('click', function (e) {
+    var z = e.target.closest('[data-zoom]');
+    if (z) {
+      var fond = document.createElement('div'); fond.className = 'zoom-photo'; fond.setAttribute('role', 'dialog');
+      fond.innerHTML = '<img src="' + esc(z.dataset.zoom) + '" alt=""><button type="button" aria-label="Fermer">×</button>';
+      fond.onclick = function () { fond.remove(); };
+      document.body.appendChild(fond); return;
+    }
+    var p = e.target.closest('[data-plus]');
+    if (p) p.classList.toggle('ouverte');
+  });
 
   app.addEventListener('click', function (e) {
     var t = e.target.closest('button');
