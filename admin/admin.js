@@ -651,11 +651,12 @@
     return Promise.all([
       api('totaux_ferme?campagne_id=eq.' + campagne.id + '&order=ferme_ordre,categorie_ordre,offre_ordre,portion_ordre'),
       api('fermes?select=*&order=ordre,id'),
+      api('reglages?id=eq.1&select=*').catch(function () { return []; }),
       api('commandes?select=id,gourmet:gourmets(prenom,nom),' +
         'lignes(quantite,retiree,portion:portions(libelle,mode,ordre,offre:offres(ordre,produit:produits(nom,ferme_id,categorie:categories(ordre)))))' +
         '&campagne_id=eq.' + campagne.id + '&statut=eq.validee').catch(function () { return []; })
     ]).then(function (res) {
-      var tous = res[0], fermes = res[1], cmds = res[2];
+      var tous = res[0], fermes = res[1], reg = res[2][0] || {}, cmds = res[3];
       // Le bon est celui de la ferme de la campagne (au cas où des produits d'une autre ferme y seraient, un bouton par ferme)
       var avec = {}; tous.forEach(function (r) { avec[r.ferme_id] = (avec[r.ferme_id] || 0) + 1; });
       fermes = fermes.filter(function (f) { return f.id === campagne.ferme_id || avec[f.id]; });
@@ -747,11 +748,16 @@
         if (rows.some(function (r) { return r.mode === 'coupe'; })) h += '<p class="une-ligne" style="font-size:15.5px;font-weight:700;color:var(--texte);margin-top:14px;line-height:1.4">Chaque morceau « à la coupe » est préparé séparément (ex. 6 × 500 g = six morceaux de 500 g).</p>';
       }
       // Coordonnées de JP, bien visibles en bas du bon (aussi à l'impression)
+      // (modifiables dans « Réglages » ; valeurs d'origine si la base n'a pas encore ces réglages)
+      var bonNom = reg.bon_nom || 'M. THIOU Jean-Paul', bonTel = reg.bon_telephone || '06 83 87 31 69';
+      var bonAdr = reg.bon_adresse != null ? reg.bon_adresse : 'THIOU Jean-Paul\n5 rue du Pré Brochet, lieu-dit « Limon »\n86120 Curçay-sur-Dive';
+      var bonSig = reg.bon_signature != null ? reg.bon_signature : 'Amitié,\nJP THIOU';
+      function lignesBr(t) { return esc(t).replace(/\n/g, '<br>'); }
       h += '<div style="margin-top:18px;border:2px solid #0B6E78;border-radius:14px;padding:14px 16px;background:#F3FAFA;page-break-inside:avoid">' +
         '<p style="margin:0 0 10px;font-size:15px">Si vous avez des soucis avec cette commande, voici mes coordonnées :<br>' +
-        '<b style="font-size:17px">M. THIOU Jean-Paul</b> au <b style="font-size:17px;white-space:nowrap">06 83 87 31 69</b></p>' +
-        '<p style="margin:0 0 10px;font-size:15px"><b>Adresse de livraison :</b><br>THIOU Jean-Paul<br>5 rue du Pré Brochet, lieu-dit « Limon »<br>86120 Curçay-sur-Dive</p>' +
-        '<p style="margin:0;font-size:16px;font-weight:700">Amitié,<br>JP THIOU</p></div>';
+        '<b style="font-size:17px">' + esc(bonNom) + '</b>' + (bonTel ? ' au <b style="font-size:17px;white-space:nowrap">' + esc(bonTel) + '</b>' : '') + '</p>' +
+        (bonAdr.trim() ? '<p style="margin:0 0 10px;font-size:15px"><b>Adresse de livraison :</b><br>' + lignesBr(bonAdr.trim()) + '</p>' : '') +
+        (bonSig.trim() ? '<p style="margin:0;font-size:16px;font-weight:700">' + lignesBr(bonSig.trim()) + '</p>' : '') + '</div>';
       h += '</div>';
       app.innerHTML = h;
       // Titre du document = nom du fichier PDF proposé à l'enregistrement
@@ -804,14 +810,54 @@
 
   // ---------- Réglages ----------
   function vueReglages() {
-    return api('reglages?id=eq.1&select=*').then(function (l) {
-      var r = l[0] || {};
-      app.innerHTML = '<form class="carte" id="form-reglages"><h1 style="font-size:20px">Réglages</h1>' +
-        '<div class="champ"><label for="r-titulaire">Titulaire du compte</label><input id="r-titulaire" value="' + esc(r.titulaire || '') + '"></div>' +
+    return Promise.all([
+      api('reglages?id=eq.1&select=*'),
+      api('rpc/liste_admins', { method: 'POST', body: {} }).catch(function () { return null; })
+    ]).then(function (rr) {
+      var r = rr[0][0] || {}, admins = rr[1];
+      var aBon = 'bon_nom' in r; // colonnes présentes dans la base
+      function champ(id, label, val, aide, zone) {
+        return '<div class="champ"><label for="' + id + '">' + label + '</label>' +
+          (zone ? '<textarea id="' + id + '" rows="3">' + esc(val || '') + '</textarea>' : '<input id="' + id + '" value="' + esc(val == null ? '' : val) + '">') +
+          (aide ? '<small>' + aide + '</small>' : '') + '</div>';
+      }
+      var h = '<form class="carte" id="form-reglages"><h1 style="font-size:20px">Réglages</h1>' +
+        champ('r-titulaire', 'Titulaire du compte', r.titulaire) +
         '<div class="champ"><label for="r-iban">IBAN (affiché aux gourmets pour le virement)</label><input id="r-iban" value="' + esc(r.iban || '') + '" autocomplete="off" spellcheck="false"></div>' +
-        '<div class="champ"><label for="r-signature">Signature des messages</label><input id="r-signature" value="' + esc(r.signature || '') + '"></div>' +
-        '<div class="champ"><label for="r-taux">Supplément transport (€ par kg)</label><input id="r-taux" type="number" step="0.01" min="0" value="' + esc(r.taux_transport_kg) + '"><small>1,50 € par kg = 0,15 € par 100 g</small></div>' +
-        '<button class="bouton" type="submit">Enregistrer</button></form>';
+        champ('r-signature', 'Signature des messages', r.signature) +
+        '<div class="champ"><label for="r-taux">Supplément transport (€ par kg)</label><input id="r-taux" type="number" step="0.01" min="0" value="' + esc(r.taux_transport_kg) + '"><small>1,50 € par kg = 0,15 € par 100 g</small></div>';
+      if (aBon) {
+        h += '<h2 style="font-size:17px;margin:22px 0 4px">Bas du bon pour la ferme</h2>' +
+          '<p style="margin:0 0 10px;font-size:14px;color:var(--texte-doux)">Vos coordonnées, imprimées en bas de chaque bon de commande envoyé à la ferme.</p>' +
+          champ('r-bon-nom', 'Nom', r.bon_nom, 'Ex. M. THIOU Jean-Paul') +
+          champ('r-bon-tel', 'Téléphone', r.bon_telephone) +
+          champ('r-bon-adr', 'Adresse de livraison', r.bon_adresse, 'Une ligne par ligne d’adresse. Laisser vide pour ne pas l’imprimer.', true) +
+          champ('r-bon-sig', 'Signature', r.bon_signature, 'Ex. « Amitié, » puis « JP THIOU » à la ligne.', true);
+      }
+      h += '<button class="bouton" type="submit">Enregistrer</button></form>';
+      // Admins : les personnes qui ont accès à cette appli
+      if (admins) {
+        h += '<section class="carte" id="admins"><h2 style="font-size:18px;margin:0 0 6px">Admins</h2>' +
+          '<p style="margin:0 0 10px;font-size:14px;color:var(--texte-doux)">Les personnes qui peuvent se connecter à cette appli et tout gérer.</p><div>' +
+          admins.map(function (a) {
+            return '<div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:10px 0;border-bottom:1px solid var(--bord, #E5E9EA)"><div style="flex:1 1 180px"><b>' + esc(a.nom || '') + '</b>' + (a.moi ? ' (vous)' : '') +
+              '<div style="font-size:14px;color:var(--texte-doux)">' + esc(a.email || '') + '</div></div>' +
+              (a.moi ? '' : '<button class="btn petit clair" type="button" data-retirer-admin="' + a.user_id + '" data-nom="' + esc(a.nom || a.email || '') + '">Retirer</button>') + '</div>';
+          }).join('') + '</div>' +
+          '<form id="form-admin" style="margin-top:14px"><h3 style="font-size:16px;margin:0 0 8px">Ajouter un admin</h3>' +
+          champ('ad-nom', 'Prénom (ou nom)', '') +
+          '<div class="champ"><label for="ad-email">E-mail de connexion</label><input id="ad-email" type="email" autocomplete="off"></div>' +
+          '<div class="champ"><label for="ad-mdp">Mot de passe provisoire (8 caractères au moins)</label><input id="ad-mdp" type="text" autocomplete="new-password" spellcheck="false">' +
+          '<small>Donnez-le à la personne : elle le changera ensuite ici, dans « Mon mot de passe ». Si elle a déjà un compte, son mot de passe ne change pas.</small></div>' +
+          '<button class="btn" type="submit">Ajouter</button></form></section>';
+      }
+      // Changer son propre mot de passe
+      h += '<form class="carte" id="form-mdp"><h2 style="font-size:18px;margin:0 0 6px">Mon mot de passe</h2>' +
+        '<div class="champ"><label for="mdp1">Nouveau mot de passe (8 caractères au moins)</label><input id="mdp1" type="password" autocomplete="new-password"></div>' +
+        '<div class="champ"><label for="mdp2">Le même, une deuxième fois</label><input id="mdp2" type="password" autocomplete="new-password"></div>' +
+        '<button class="btn" type="submit">Changer mon mot de passe</button></form>';
+      app.innerHTML = h;
+
       document.getElementById('form-reglages').onsubmit = function (e) {
         e.preventDefault();
         var corps = {
@@ -820,8 +866,47 @@
           signature: document.getElementById('r-signature').value.trim() || 'Amitié JP',
           taux_transport_kg: Number(document.getElementById('r-taux').value) || 0
         };
+        if (aBon) {
+          corps.bon_nom = document.getElementById('r-bon-nom').value.trim() || null;
+          corps.bon_telephone = document.getElementById('r-bon-tel').value.trim();
+          corps.bon_adresse = document.getElementById('r-bon-adr').value.trim();
+          corps.bon_signature = document.getElementById('r-bon-sig').value.trim();
+        }
         api('reglages?id=eq.1', { method: 'PATCH', body: corps }).then(function () { if (window.FJP_WA) window.FJP_WA.oublier(); toast('Réglages enregistrés'); })
           .catch(function (err) { toast('Erreur : ' + esc(err.message)); });
+      };
+      var fa = document.getElementById('form-admin');
+      if (fa) fa.onsubmit = function (e) {
+        e.preventDefault();
+        var nom = document.getElementById('ad-nom').value.trim(), email = document.getElementById('ad-email').value.trim(), mdp = document.getElementById('ad-mdp').value;
+        api('rpc/ajouter_admin', { method: 'POST', body: { p_email: email, p_nom: nom, p_mdp: mdp } }).then(function (x) {
+          var err = x && x.erreur;
+          if (err) { toast({ email: 'E-mail incorrect.', nom: 'Indiquez un prénom ou un nom.', mdp: 'Mot de passe provisoire trop court (8 caractères au moins).', deja: 'Cette personne est déjà admin.' }[err] || 'Erreur : ' + esc(err)); return; }
+          toast(esc(nom) + ' est maintenant admin' + (x.nouveau_compte ? ' : donnez-lui son e-mail et son mot de passe provisoire' : ' (avec son mot de passe habituel)'));
+          aller('reglages');
+        }).catch(function (err) { toast('Erreur : ' + esc(err.message)); });
+      };
+      app.onclick = function (e) {
+        var b = e.target.closest('[data-retirer-admin]');
+        if (!b) return;
+        if (!window.confirm('Retirer ' + b.dataset.nom + ' des admins ? Cette personne ne pourra plus utiliser l’appli.')) return;
+        api('rpc/retirer_admin', { method: 'POST', body: { p_user_id: b.dataset.retirerAdmin } }).then(function () { toast('Admin retiré'); aller('reglages'); })
+          .catch(function (err) { toast('Erreur : ' + esc(err.message)); });
+      };
+      document.getElementById('form-mdp').onsubmit = function (e) {
+        e.preventDefault();
+        var m1 = document.getElementById('mdp1').value, m2 = document.getElementById('mdp2').value;
+        if (m1.length < 8) { toast('8 caractères au moins.'); return; }
+        if (m1 !== m2) { toast('Les deux mots de passe ne sont pas les mêmes.'); return; }
+        jetonValide().then(function () {
+          return fetch(C.supabaseUrl + '/auth/v1/user', { method: 'PUT',
+            headers: { 'apikey': C.supabaseKey, 'Authorization': 'Bearer ' + session.access_token, 'Content-Type': 'application/json' },
+            body: JSON.stringify({ password: m1 }) });
+        }).then(function (rep) {
+          if (!rep.ok) return rep.json().then(function (j) { throw new Error(j.msg || j.message || j.error_description || 'refusé'); });
+          document.getElementById('mdp1').value = document.getElementById('mdp2').value = '';
+          toast('Mot de passe changé');
+        }).catch(function (err) { toast('Erreur : ' + esc(err.message)); });
       };
     });
   }

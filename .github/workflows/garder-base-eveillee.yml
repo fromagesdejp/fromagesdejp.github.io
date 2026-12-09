@@ -1,0 +1,46 @@
+# Garde la base Supabase éveillée.
+# Sur l'offre gratuite, Supabase met le projet en pause après une semaine sans activité
+# (le site et l'appli de JP ne marcheraient plus). Tous les 3 jours, cette tâche gratuite
+# de GitHub pose une petite question à la base (un lien de gourmet volontairement faux),
+# ce qui suffit à la garder active. Aucune donnée n'est lue ni modifiée.
+# Si la base ne répond pas, la tâche échoue et GitHub envoie un mail au compte fromagesdejp.
+name: Garder la base éveillée
+
+on:
+  schedule:
+    - cron: '23 5 */3 * *'   # tous les 3 jours, vers 6 h 23 (heure de Paris en hiver)
+  workflow_dispatch:          # bouton « Run workflow » pour la lancer à la main
+
+permissions:
+  contents: write
+
+jobs:
+  reveil:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Interroger la base
+        run: |
+          URL=$(curl -fsS https://fromagesdejp.github.io/assets/config.js | grep -o 'https://[a-z0-9]*\.supabase\.co' | head -1)
+          CLE=$(curl -fsS https://fromagesdejp.github.io/assets/config.js | grep -o 'sb_publishable_[A-Za-z0-9_-]*' | head -1)
+          REPONSE=$(curl -sS -m 30 -X POST "$URL/rest/v1/rpc/bon_de_commande" \
+            -H "apikey: $CLE" -H "Content-Type: application/json" \
+            -d '{"p_jeton":"reveil-automatique"}')
+          echo "Réponse de la base : $REPONSE"
+          echo "$REPONSE" | grep -q 'lien_invalide' || { echo "La base ne répond pas normalement (peut-être en pause : Supabase > Resume project)"; exit 1; }
+
+      # GitHub arrête les tâches programmées d'un dépôt sans activité pendant 60 jours :
+      # si le dernier changement date de plus de 45 jours, on ajoute un changement vide.
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+      - name: Garder le dépôt actif
+        run: |
+          DERNIER=$(git log -1 --format=%ct)
+          if [ $(( $(date +%s) - DERNIER )) -gt $(( 45 * 86400 )) ]; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git commit --allow-empty -m "Garder la tâche « Garder la base éveillée » active"
+            git push
+          else
+            echo "Dépôt actif, rien à faire."
+          fi
