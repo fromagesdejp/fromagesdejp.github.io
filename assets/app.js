@@ -77,11 +77,20 @@
   }
 
   // ---------- Appels à la base ----------
+  // Bon ouvert dans l'appli de JP : on appelle la base en tant qu'admin connecté
+  // (l'admin peut alors commander ou modifier même après la clôture).
+  function jetonAdmin() {
+    try {
+      var P = window.parent;
+      if (P && P !== window && P.FJP && P.FJP.jetonAdmin) return P.FJP.jetonAdmin().catch(function () { return null; });
+    } catch (e) {}
+    return Promise.resolve(null);
+  }
   function rpc(nom, params) {
-    return fetch(C.supabaseUrl + '/rest/v1/rpc/' + nom, {
-      method: 'POST',
-      headers: { 'apikey': C.supabaseKey, 'Content-Type': 'application/json' },
-      body: JSON.stringify(params)
+    return jetonAdmin().then(function (jt) {
+      var h = { 'apikey': C.supabaseKey, 'Content-Type': 'application/json' };
+      if (jt) h.Authorization = 'Bearer ' + jt;
+      return fetch(C.supabaseUrl + '/rest/v1/rpc/' + nom, { method: 'POST', headers: h, body: JSON.stringify(params) });
     }).then(function (r) {
       return r.json().then(function (j) {
         if (!r.ok) throw new Error((j && j.message) || 'Erreur ' + r.status);
@@ -254,6 +263,14 @@
     return h + '</section>';
   }
 
+  // Bon ouvert par l'admin après la clôture : il commande ou modifie à la place du gourmet
+  function bandeauAdmin() {
+    var c = data && data.campagne;
+    if (!c || !c.close) return '';
+    return '<div class="bandeau attention" role="note"><b>Campagne clôturée.</b> Les gourmets ne peuvent plus commander : vous seul (admin) pouvez encore ajouter, modifier ou annuler cette commande.' +
+      (data.gourmet ? ' Commande de <b>' + esc(data.gourmet.prenom + ' ' + (data.gourmet.nom || '')) + '</b>.' : '') + '</div>';
+  }
+
   // ---------- Calculs ----------
   function total() {
     var t = 0, n = 0;
@@ -281,6 +298,7 @@
     // Commande précédente pesée mais pas encore payée : on la rappelle en haut
     h += dernieres.filter(function (x) { return x.prete && !x.paye; }).map(carteDerniere).join('');
     h += choixCampagnes();
+    h += bandeauAdmin();
     h += '<section class="carte"><h1>' + esc(c.nom) + '</h1>';
     if (c.ferme && fermesListe().length > 1) h += '<p class="message" style="font-weight:800;color:var(--canard-fonce,#0B6E78);margin-top:-4px">' + esc(c.ferme) + '</p>';
     if (c.message) h += '<p class="message">' + esc(c.message) + '</p>';
@@ -371,7 +389,7 @@
 
     h += '<div class="pied"><div class="pied-ligne"><span id="nb-articles"></span><b id="total"></b></div>' +
       '<button type="button" class="bouton" id="valider">Valider ma commande</button>' +
-      '<small>Modifiable jusqu’au ' + esc(jourLong(fin)) + ', ' + esc(heure(fin)) + '</small></div>';
+      '<small>' + (c.close ? 'Campagne clôturée : commande enregistrée par l’admin' : 'Modifiable jusqu’au ' + esc(jourLong(fin)) + ', ' + esc(heure(fin))) + '</small></div>';
     app.innerHTML = h;
     majPied();
   }
@@ -402,6 +420,7 @@
     if (alerte) h += '<div class="bandeau ' + alerte.type + '" role="alert">' + alerte.html + '</div>';
     h += dernieres.filter(function (x) { return x.prete && !x.paye; }).map(carteDerniere).join('');
     h += choixCampagnes();
+    h += bandeauAdmin();
     h += '<section class="carte"><div class="coche" aria-hidden="true"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></div>' +
       '<h1>Merci ' + esc(d.gourmet.prenom) + ' !</h1><p>Votre commande « ' + esc(c.nom) + ' »' + (c.ferme && fermesListe().length > 1 ? ' (' + esc(c.ferme) + ')' : '') + ' est bien enregistrée.</p>';
     var gpes = lignesParFerme(cmd.lignes, function (l) { var e = portionsParId[l.portion_id]; return l.ferme_id || (e && e.produit.ferme_id); });
@@ -424,9 +443,13 @@
     }
     h += '</section>';
 
-    h += '<div class="actions"><button type="button" class="bouton second" id="modifier">Modifier ma commande</button>' +
-      '<small style="text-align:center;color:var(--texte-doux);font-size:12px">Possible jusqu’au ' + esc(jourLong(fin)) + ', ' + esc(heure(fin)) + '</small>' +
-      '<button type="button" class="bouton discret" id="annuler">Annuler ma commande</button></div>';
+    if (cmd.prete) {
+      h += '<p class="avis">Cette commande est déjà validée à la pesée. Pour la changer : rubrique « Pesée », bouton « Corriger ».</p>';
+    } else {
+      h += '<div class="actions"><button type="button" class="bouton second" id="modifier">Modifier ma commande</button>' +
+        '<small style="text-align:center;color:var(--texte-doux);font-size:12px">' + (c.close ? 'Commande close pour les gourmets : modifiable seulement depuis l’appli de Jean-Paul' : 'Possible jusqu’au ' + esc(jourLong(fin)) + ', ' + esc(heure(fin))) + '</small>' +
+        '<button type="button" class="bouton discret" id="annuler">Annuler ma commande</button></div>';
+    }
     app.innerHTML = h;
     window.scrollTo(0, 0);
   }
@@ -450,6 +473,7 @@
           produit_indisponible: 'Un des produits choisis n’est plus proposé. La liste a été mise à jour, vérifiez votre commande.',
           point_invalide: 'Choisissez à nouveau votre point de livraison.',
           commande_vide: 'Votre commande est vide.',
+          deja_pesee: 'Cette commande est déjà validée à la pesée : touchez « Corriger » dans la rubrique « Pesée » de l’appli, puis recommencez.',
           lien_invalide: 'Votre lien ne fonctionne plus. Demandez-en un nouveau à Jean-Paul.'
         }[r.erreur];
         if (r.erreur === 'stock_insuffisant') {
@@ -583,9 +607,10 @@
       return;
     }
     if (t.id === 'annuler') {
-      if (!window.confirm('Annuler votre commande ? Vous pourrez en refaire une tant que la commande est ouverte.')) return;
-      rpc('annuler_commande', { p_jeton: jeton, p_campagne_id: data.campagne.id }).then(function () {
-        alerte = { type: 'info', html: 'Votre commande a été annulée.' };
+      if (!window.confirm(data.campagne.close ? 'Annuler cette commande ? (La campagne est close : seul l’admin peut en refaire une.)' : 'Annuler votre commande ? Vous pourrez en refaire une tant que la commande est ouverte.')) return;
+      rpc('annuler_commande', { p_jeton: jeton, p_campagne_id: data.campagne.id }).then(function (r) {
+        alerte = r && r.erreur === 'deja_pesee' ? { type: 'erreur', html: 'Cette commande est déjà validée à la pesée : touchez « Corriger » dans « Pesée » d’abord.' }
+          : { type: 'info', html: 'Votre commande a été annulée.' };
         return charger();
       }).then(function () { if (data && data.campagne) { vue = 'bon'; afficher(); } });
     }

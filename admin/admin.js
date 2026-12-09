@@ -480,7 +480,7 @@
             ((et && et.html) || ina.alerte ? '<span class="g-etats">' + (et ? et.html : '') + (ina.alerte ? '<span class="g-etat alerte">⚠️ ' + esc(ina.alerte) + '</span>' : '') + '</span>' : '') +
             '<small>' + esc([g.email, g.email2, g.ville_habituelle].filter(Boolean).join(' · ')) + '<br>' + (g.jeton_cree_le ? 'Lien créé le ' + esc(dateCourte(g.jeton_cree_le)) : 'Pas encore de lien') + '</small></span>' +
             '<span class="g-actions">' +
-            (g.actif && g.jeton ? '<button class="btn petit" type="button" data-bon="' + g.id + '">Commander</button>' : '') +
+            (g.actif ? '<button class="btn petit" type="button" data-bon="' + g.id + '">' + (et && et.cle === 'oui' ? 'Sa commande' : 'Commander') + '</button>' : '') +
             '<button class="btn clair petit g-plus" type="button" data-menu="' + g.id + '" aria-expanded="' + ouvert + '" aria-label="Autres actions pour ' + esc(nomG(g)) + '">' + (ouvert ? '×' : '⋯') + '</button></span></div>';
           if (ouvert) {
             h += '<div class="g-menu">' +
@@ -613,7 +613,12 @@
         var bo = e.target.closest('[data-bon]');
         if (bo && window.FJP_OUVRIR_BON) {
           var gb = gs.filter(function (x) { return x.id === bo.dataset.bon; })[0];
-          window.FJP_OUVRIR_BON(gb.jeton, 'Commande de ' + nomG(gb)); return;
+          // Pas encore de lien : on le crée (sans mail) pour pouvoir remplir son bon
+          (gb.jeton ? Promise.resolve(gb.jeton) : api('rpc/creer_lien_gourmet', { method: 'POST', body: { p_gourmet_id: gb.id } }).then(function (j) {
+            gb.jeton = j; gb.jeton_cree_le = new Date().toISOString(); return j;
+          })).then(function (j) { window.FJP_OUVRIR_BON(j, 'Commande de ' + nomG(gb), 'gourmets'); })
+            .catch(function (err) { toast('Erreur : ' + esc(err.message)); });
+          return;
         }
         var me = e.target.closest('[data-menu]');
         if (me) { menuOuvert = menuOuvert === me.dataset.menu ? null : me.dataset.menu; dessiner(); return; }
@@ -719,12 +724,14 @@
         cats.forEach(function (c) {
           h += '<tr class="cat"><td colspan="3">' + esc(c.nom) + '</td></tr>';
           c.produits.forEach(function (p) {
-            h += '<tr><td>' + esc(p.nom) + '</td><td>' + p.details.join('<br>') + '</td><td class="n">' + (p.coupe ? esc(kg(p.poids)) : (p.totalTxt ? esc(p.totalTxt) : p.pieces + ' pièce' + (p.pieces > 1 ? 's' : ''))) + '</td></tr>';
+            // Produits à la coupe (ex. Cantal, Salers, Comté) : la ferme indique le prix et le poids de chaque morceau
+            h += '<tr><td>' + esc(p.nom) + '</td><td>' + p.details.join('<br>') +
+              (p.coupe ? '<div style="color:#C62828;font-weight:800;margin-top:4px">Mettre le prix et le poids. Merci d’avance</div>' : '') + '</td><td class="n">' + (p.coupe ? esc(kg(p.poids)) : (p.totalTxt ? esc(p.totalTxt) : p.pieces + ' pièce' + (p.pieces > 1 ? 's' : ''))) + '</td></tr>';
           });
         });
         h += '</tbody></table>';
         // Ces deux phrases ne servent que pour les produits à la coupe (pas pour une ferme qui ne vend que des pièces, comme la Ferme de la Treille)
-        if (rows.some(function (r) { return r.mode === 'coupe'; })) h += '<p class="une-ligne" style="font-size:15.5px;font-weight:700;color:var(--texte);margin-top:14px;line-height:1.4">Chaque morceau « à la coupe » est préparé séparément (ex. 6 × 500 g = six morceaux de 500 g).</p><p style="font-size:16px;font-weight:700;color:#C62828;margin-top:6px;line-height:1.4">Merci d’indiquer les poids et le prix SVP</p>';
+        if (rows.some(function (r) { return r.mode === 'coupe'; })) h += '<p class="une-ligne" style="font-size:15.5px;font-weight:700;color:var(--texte);margin-top:14px;line-height:1.4">Chaque morceau « à la coupe » est préparé séparément (ex. 6 × 500 g = six morceaux de 500 g).</p>';
       }
       // Coordonnées de JP, bien visibles en bas du bon (aussi à l'impression)
       h += '<div style="margin-top:18px;border:2px solid #0B6E78;border-radius:14px;padding:14px 16px;background:#F3FAFA;page-break-inside:avoid">' +
@@ -734,7 +741,11 @@
         '<p style="margin:0;font-size:16px;font-weight:700">Amitié,<br>JP THIOU</p></div>';
       h += '</div>';
       app.innerHTML = h;
-      var b = document.getElementById('imprimer'); if (b) b.onclick = function () { window.print(); };
+      // Titre du document = nom du fichier PDF proposé à l'enregistrement
+      var b = document.getElementById('imprimer'); if (b) b.onclick = function () {
+        var t = document.title; document.title = 'Bon de commande' + (ferme.nom ? ' - ' + ferme.nom : '') + ' - ' + campagne.nom;
+        window.print(); setTimeout(function () { document.title = t; }, 1000);
+      };
       app.onclick = function (e) {
         var f = e.target.closest('[data-ferme]');
         if (f) { fermeChoisie = Number(f.dataset.ferme); aller('ferme'); }
@@ -768,6 +779,8 @@
 
   // Outils partagés avec les autres fichiers de l'appli (ex. admin-produits.js)
   window.FJP = { api: api, esc: esc, prix: prix, toast: toast, kg: kg, app: app, nomG: nomG, aller: aller,
+    // Pour le bon de commande ouvert dans l'appli : appels à la base en tant qu'admin
+    jetonAdmin: function () { return jetonValide().then(function () { return session.access_token; }); },
     campagne: function () { return campagne; }, campagnes: function () { return campagnes; }, points: function () { return points; },
     recharger: function (msg) { aller(vueCourante); if (msg) toast(msg); return Promise.resolve(); } };
 

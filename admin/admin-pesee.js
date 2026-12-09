@@ -70,9 +70,12 @@
     if (!filtre) filtre = ouverte ? 'toutes' : 'a_faire';
 
     var MOYENS = { virement: 'virement', especes: 'espèces', cheque: 'chèque', autre: 'autre' };
-    var fermes = [];
-    return FJP.api('fermes?select=id,nom,ordre&order=ordre,id').catch(function () { return []; }).then(function (fs) { fermes = fs; return FJP.api('commandes?select=id,reference,montant,paye,moyen,commentaire,prete_le,point_id,' +
-      'gourmet:gourmets(prenom,nom,email,telephone),' +
+    var fermes = [], gourmets = [];
+    return Promise.all([
+      FJP.api('fermes?select=id,nom,ordre&order=ordre,id').catch(function () { return []; }),
+      FJP.api('gourmets?select=id,prenom,nom,jeton&actif=eq.true&order=nom,prenom').catch(function () { return []; })
+    ]).then(function (rr) { fermes = rr[0]; gourmets = rr[1]; return FJP.api('commandes?select=id,reference,montant,paye,moyen,commentaire,prete_le,point_id,gourmet_id,' +
+      'gourmet:gourmets(id,prenom,nom,email,telephone,jeton),' +
       'lignes(id,quantite,prix_unitaire,poids_g,poids_reels,prix_reels,prix_final,preparee,retiree,portion:portions(libelle,mode,ordre,offre:offres(ordre,produit:produits(nom,ferme_id))))' +
       '&campagne_id=eq.' + campagne.id + '&statut=eq.validee'); }).then(function (cmds) {
       var ouvert = null; // commande dépliée
@@ -122,6 +125,18 @@
           h += '<p class="bandeau attention" style="margin:16px">Campagne ouverte : les gourmets peuvent encore modifier leur commande. La préparation et la validation se font après la clôture.</p>';
         }
         h += '<section class="carte" id="pe-entete">' + enTete() + '</section>';
+        // Ajouter une commande à la place d'un gourmet (par mail, par téléphone, ou après la clôture)
+        if (campagne.statut === 'ouverte' || campagne.statut === 'cloturee') {
+          var sans = gourmets.filter(function (g) { return !cmds.some(function (c) { return c.gourmet_id === g.id; }); });
+          h += '<section class="carte"><h2 style="margin:0 0 6px;font-size:18px">Ajouter une commande</h2>' +
+            '<p style="margin:0 0 10px;font-size:14px;color:var(--texte-doux)">' + (campagne.statut === 'cloturee'
+              ? 'La campagne est clôturée : les gourmets ne peuvent plus commander, mais vous pouvez encore remplir le bon à la place de l’un d’eux (ou modifier une commande : touchez-la, puis « Modifier la commande »).'
+              : 'Pour un gourmet qui a commandé par mail ou par téléphone : vous remplissez son bon à sa place.') + '</p>' +
+            (sans.length ? '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center"><select id="pe-ajout-g" style="flex:1 1 200px;width:auto">' +
+              sans.map(function (g) { return '<option value="' + g.id + '">' + esc(nomG(g)) + '</option>'; }).join('') + '</select>' +
+              '<button class="btn" type="button" data-ajout-cmd>Remplir son bon</button></div>'
+              : '<p style="margin:0">Tous les gourmets actifs ont déjà une commande.</p>') + '</section>';
+        }
 
         h += '<div class="filtres">' +
           [['toutes', 'Toutes'], ['a_faire', 'À préparer'], ['validees', 'Validées']].map(function (f) {
@@ -218,7 +233,8 @@
           }
           if (!c.paye) h += '<button class="btn clair" type="button" data-rouvrir="' + c.id + '">Corriger (annuler la validation)</button>';
         } else {
-          h += '<button class="bouton" type="button" data-valider="' + c.id + '"' + (k < n ? ' disabled' : '') + '>' + texteValider(c) + '</button>';
+          h += '<button class="bouton" type="button" data-valider="' + c.id + '"' + (k < n ? ' disabled' : '') + '>' + texteValider(c) + '</button>' +
+            '<button class="btn clair" type="button" data-modif-cmd="' + c.id + '" style="margin-top:10px">Modifier la commande (produits, quantités, lieu)</button>';
         }
         h += '</div>';
         return h;
@@ -301,6 +317,15 @@
         }).catch(function (e) { bouton.disabled = false; FJP.toast('Erreur : ' + esc(e.message)); });
       }
 
+      // Bon du gourmet dans l'appli (son lien est créé sans mail s'il n'en a pas encore)
+      function ouvrirBon(g, bouton) {
+        if (!window.FJP_OUVRIR_BON || !g) return;
+        bouton.disabled = true;
+        (g.jeton ? Promise.resolve(g.jeton) : FJP.api('rpc/creer_lien_gourmet', { method: 'POST', body: { p_gourmet_id: g.id } }))
+          .then(function (j) { g.jeton = j; window.FJP_OUVRIR_BON(j, 'Commande de ' + nomG(g), 'commandes'); })
+          .catch(function (err) { bouton.disabled = false; FJP.toast('Erreur : ' + esc(err.message)); });
+      }
+
       dessiner();
 
       app.onchange = function (e) {
@@ -353,6 +378,17 @@
             dessiner();
             FJP.toast(FJP.esc(nomG(c.gourmet)) + ' : validée, mail envoyé');
           }).catch(function (err) { v.disabled = false; FJP.toast('Erreur : ' + esc(err.message)); });
+          return;
+        }
+        var mc = e.target.closest('[data-modif-cmd]');
+        if (mc) {
+          var cm = cmds.filter(function (x) { return x.id === Number(mc.dataset.modifCmd); })[0];
+          ouvrirBon(cm.gourmet, mc); return;
+        }
+        if (e.target.closest('[data-ajout-cmd]')) {
+          var gid = (document.getElementById('pe-ajout-g') || {}).value;
+          var ga = gourmets.filter(function (x) { return x.id === gid; })[0];
+          if (ga) ouvrirBon(ga, e.target.closest('[data-ajout-cmd]'));
           return;
         }
         var ro = e.target.closest('[data-rouvrir]');

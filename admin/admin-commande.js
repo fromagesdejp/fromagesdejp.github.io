@@ -25,12 +25,13 @@
   // « Ma commande » : celle de la campagne choisie dans l'appli
   function campagneMa() {
     var c = window.FJP.campagne();
-    return c && c.statut === 'ouverte' ? { p_campagne_id: c.id } : {};
+    return c && (c.statut === 'ouverte' || c.statut === 'cloturee') ? { p_campagne_id: c.id } : {};
   }
-  // Le bon s'ouvre sur la campagne choisie dans l'appli (une par ferme), si elle est ouverte
+  // Le bon s'ouvre sur la campagne choisie dans l'appli (une par ferme), ouverte ou clôturée :
+  // après la clôture, seul l'admin peut encore commander ou modifier (la base le vérifie).
   function campagneDuBon() {
     var c = window.FJP.campagne();
-    return c && c.statut === 'ouverte' ? '&c=' + c.id : '';
+    return c && (c.statut === 'ouverte' || c.statut === 'cloturee') ? '&c=' + c.id : '';
   }
   function afficherBon(jeton, titre, retour) {
     var FJP = window.FJP, esc = FJP.esc;
@@ -62,9 +63,9 @@
   };
 
   // Bon d'un autre gourmet (ex. il a envoyé sa commande par mail)
-  window.FJP_OUVRIR_BON = function (jeton, titre) { aOuvrir = { jeton: jeton, titre: titre }; window.FJP.aller('bon'); };
+  window.FJP_OUVRIR_BON = function (jeton, titre, retour) { aOuvrir = { jeton: jeton, titre: titre, retour: retour || 'gourmets' }; window.FJP.aller('bon'); };
   window.FJP_VUES.bon = function () {
     if (!aOuvrir) { window.FJP.aller('gourmets'); return; }
-    afficherBon(aOuvrir.jeton, aOuvrir.titre, 'gourmets');
+    afficherBon(aOuvrir.jeton, aOuvrir.titre, aOuvrir.retour);
   };
 })();
