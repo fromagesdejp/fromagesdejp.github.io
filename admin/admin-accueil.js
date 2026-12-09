@@ -136,17 +136,22 @@
       return;
     }
     return Promise.all([
-      FJP.api('commandes?select=id,montant,paye,prete_le&campagne_id=eq.' + campagne.id + '&statut=eq.validee'),
-      FJP.api('gourmets?select=id&actif=eq.true')
+      FJP.api('commandes?select=id,montant,paye,prete_le,gourmet_id&campagne_id=eq.' + campagne.id + '&statut=eq.validee'),
+      FJP.api('gourmets?select=id&actif=eq.true'),
+      FJP.api('campagnes?select=exclus&id=eq.' + campagne.id).catch(function () { return []; })
     ]).then(function (r) {
-      var cmds = r[0], nbG = r[1].length, n = cmds.length;
+      // Jauge : gourmets invités à cette campagne (actifs et pas exclus), pas tous les gourmets
+      var exclus = ((r[2][0] || {}).exclus) || [];
+      var invites = r[1].filter(function (g) { return exclus.indexOf(g.id) < 0; });
+      var cmds = r[0], nbG = invites.length, n = cmds.length;
+      var nInv = invites.filter(function (g) { return cmds.some(function (c) { return c.gourmet_id === g.id; }); }).length;
       var total = cmds.reduce(function (a, c) { return a + Number(c.montant); }, 0);
       // Seules les commandes validées après la pesée sont à payer
       var aPayer = cmds.filter(function (c) { return !c.paye && c.prete_le; });
       var aValider = cmds.filter(function (c) { return !c.prete_le; }).length;
       var attendu = aPayer.reduce(function (a, c) { return a + Number(c.montant); }, 0);
-      var sans = Math.max(0, nbG - n);
-      var pct = nbG ? Math.min(100, Math.round(n / nbG * 100)) : 0;
+      var sans = Math.max(0, nbG - nInv);
+      var pct = nbG ? Math.min(100, Math.round(nInv / nbG * 100)) : 0;
       var ouverte = campagne.statut === 'ouverte' || campagne.statut === 'preparation';
       var reste = campagne.statut === 'ouverte' ? avantCloture(campagne.cloture) : null;
 
@@ -157,7 +162,7 @@
         '<div class="acc-reste">' + ico('horloge') + '<span>' + (reste ? 'Encore <b>' + reste + '</b> pour commander' : esc({ cloturee: 'Les commandes sont closes', preparation: 'Pas encore ouverte aux gourmets' }[campagne.statut] || 'La clôture est passée')) + '</span></div>' +
         '<p class="acc-cloture">Clôture ' + esc(fmt(campagne.cloture, { weekday: 'long', day: 'numeric', month: 'long', hour: 'numeric', minute: '2-digit' })) + '</p>' +
         '<div class="acc-jauge" aria-hidden="true"><span style="width:' + pct + '%"></span></div>' +
-        '<div class="acc-partic"><b>' + Math.min(n, nbG) + '</b> gourmet' + (n > 1 ? 's' : '') + ' sur ' + nbG + ' ' + (n > 1 ? 'ont' : 'a') + ' commandé</div></section>';
+        '<div class="acc-partic"><b>' + nInv + '</b> gourmet' + (nInv > 1 ? 's' : '') + ' sur ' + nbG + ' invité' + (nbG > 1 ? 's' : '') + ' ' + (nInv > 1 ? 'ont' : 'a') + ' commandé</div></section>';
 
       h += '<div class="acc-stats">' +
         stat('commandes', 'panier', false, n, n > 1 ? 'commandes reçues' : 'commande reçue') +
