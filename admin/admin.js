@@ -644,16 +644,24 @@
   var fermeChoisie = null; // ferme dont le bon est affiché
   function vueFerme() {
     if (!campagne) { sansCampagne(); return; }
+    // Présentation du bon, choisie pour chaque campagne et chaque ferme (gardée sur l'appareil) :
+    // « par produit » (habituel, sans les noms des gourmets) ou « par gourmet » (une liste par gourmet)
+    function cleMode(fid) { return 'fjp_bon_mode_' + campagne.id + '_' + fid; }
+    function modeDe(fid) { try { return localStorage.getItem(cleMode(fid)) === 'gourmet' ? 'gourmet' : 'produit'; } catch (e) { return 'produit'; } }
     return Promise.all([
       api('totaux_ferme?campagne_id=eq.' + campagne.id + '&order=ferme_ordre,categorie_ordre,offre_ordre,portion_ordre'),
-      api('fermes?select=*&order=ordre,id')
+      api('fermes?select=*&order=ordre,id'),
+      api('commandes?select=id,gourmet:gourmets(prenom,nom),' +
+        'lignes(quantite,retiree,portion:portions(libelle,mode,ordre,offre:offres(ordre,produit:produits(nom,ferme_id,categorie:categories(ordre)))))' +
+        '&campagne_id=eq.' + campagne.id + '&statut=eq.validee').catch(function () { return []; })
     ]).then(function (res) {
-      var tous = res[0], fermes = res[1];
+      var tous = res[0], fermes = res[1], cmds = res[2];
       // Le bon est celui de la ferme de la campagne (au cas où des produits d'une autre ferme y seraient, un bouton par ferme)
       var avec = {}; tous.forEach(function (r) { avec[r.ferme_id] = (avec[r.ferme_id] || 0) + 1; });
       fermes = fermes.filter(function (f) { return f.id === campagne.ferme_id || avec[f.id]; });
       if (!fermes.some(function (f) { return f.id === fermeChoisie; }) || !avec[fermeChoisie]) fermeChoisie = campagne.ferme_id;
       var ferme = fermes.filter(function (f) { return f.id === fermeChoisie; })[0] || {};
+      var mode = modeDe(fermeChoisie);
       var rows = tous.filter(function (r) { return r.ferme_id === fermeChoisie; });
       var cats = [], parCat = {};
       rows.forEach(function (r) {
@@ -717,8 +725,12 @@
         (ferme.contact ? '<div style="white-space:pre-line">' + esc(ferme.contact) + '</div>' : '') +
         '<div style="color:var(--texte-doux)">' + esc(campagne.nom) + (campagne.livraison ? ' · livraison souhaitée le ' + esc(dateCourte(campagne.livraison)) : '') + '</div></div>' +
         '<button class="btn non-imprime" type="button" id="imprimer">Imprimer / PDF</button></div>';
+      h += '<div class="filtres non-imprime" style="margin:0 0 12px">' +
+        '<button type="button" data-mode-bon="produit" aria-pressed="' + (mode === 'produit') + '">Par produit</button>' +
+        '<button type="button" data-mode-bon="gourmet" aria-pressed="' + (mode === 'gourmet') + '">Par gourmet</button></div>';
       if (campagne.statut === 'ouverte') h += '<p class="bandeau attention non-imprime" style="margin:0 0 12px">La campagne est encore ouverte : ce bon peut encore changer jusqu’à la clôture.</p>';
-      if (!rows.length) h += '<p>Aucune commande pour ' + (ferme.nom ? 'la ' + esc(ferme.nom.replace(/^la /i, '')) : 'l’instant') + '.</p>';
+      if (rows.length && mode === 'gourmet') h += bonParGourmet();
+      else if (!rows.length) h += '<p>Aucune commande pour ' + (ferme.nom ? 'la ' + esc(ferme.nom.replace(/^la /i, '')) : 'l’instant') + '.</p>';
       else {
         h += '<table class="bon"><thead><tr><th>Produit</th><th>Détail</th><th style="text-align:right">Total</th></tr></thead><tbody>';
         cats.forEach(function (c) {
@@ -749,8 +761,44 @@
       };
       app.onclick = function (e) {
         var f = e.target.closest('[data-ferme]');
-        if (f) { fermeChoisie = Number(f.dataset.ferme); aller('ferme'); }
+        if (f) { fermeChoisie = Number(f.dataset.ferme); aller('ferme'); return; }
+        var m = e.target.closest('[data-mode-bon]');
+        if (m) { try { localStorage.setItem(cleMode(fermeChoisie), m.dataset.modeBon); } catch (err) {} aller('ferme'); }
       };
+
+      // Bon « par gourmet » : pour chaque gourmet (par ordre alphabétique), ses produits de cette ferme
+      // avec la quantité et la portion ou l'affinage (normale, moelleuse, sèche…)
+      function bonParGourmet() {
+        function nomPrenom(g) {
+          var n = String(g.nom || '').toLowerCase().replace(/(^|[\s-])(\S)/g, function (x, a, b) { return a + b.toUpperCase(); });
+          return (n + ' ' + (g.prenom || '')).trim();
+        }
+        var liste = cmds.map(function (c) {
+          var ls = (c.lignes || []).filter(function (l) { return !l.retiree && l.portion && l.portion.offre.produit.ferme_id === fermeChoisie; });
+          ls.sort(function (a, b) {
+            var pa = a.portion, pb = b.portion;
+            return ((pa.offre.produit.categorie || {}).ordre || 0) - ((pb.offre.produit.categorie || {}).ordre || 0) ||
+              pa.offre.ordre - pb.offre.ordre || pa.ordre - pb.ordre;
+          });
+          return { nom: nomPrenom(c.gourmet || {}), lignes: ls };
+        }).filter(function (x) { return x.lignes.length; });
+        liste.sort(function (a, b) { return a.nom.localeCompare(b.nom, 'fr'); });
+        var coupe = liste.some(function (x) { return x.lignes.some(function (l) { return l.portion.mode === 'coupe'; }); });
+        var t = '';
+        if (coupe) t += '<p style="color:#C62828;font-weight:800;margin:0 0 10px">Mettre le prix ainsi que le poids sur chaque morceau. Merci d’avance.</p>';
+        t += '<table class="bon par-gourmet">';
+        liste.forEach(function (x) {
+          // Un bloc par gourmet, jamais coupé entre deux pages
+          t += '<tbody style="break-inside:avoid;page-break-inside:avoid"><tr class="cat"><td colspan="2">' + esc(x.nom) + '</td></tr>';
+          x.lignes.forEach(function (l) {
+            t += '<tr><td style="padding-left:22px">' + esc(l.quantite + ' × ' + l.portion.offre.produit.nom) + '</td><td>' + esc(l.portion.libelle) + '</td></tr>';
+          });
+          t += '</tbody>';
+        });
+        t += '</table>';
+        t += '<p style="margin-top:10px;color:var(--texte-doux)" class="non-imprime">' + liste.length + ' gourmet' + (liste.length > 1 ? 's' : '') + '.</p>';
+        return t;
+      }
     });
   }
 
