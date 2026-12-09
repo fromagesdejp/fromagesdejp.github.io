@@ -722,11 +722,12 @@
       else {
         h += '<table class="bon"><thead><tr><th>Produit</th><th>Détail</th><th style="text-align:right">Total</th></tr></thead><tbody>';
         cats.forEach(function (c) {
-          h += '<tr class="cat"><td colspan="3">' + esc(c.nom) + '</td></tr>';
+          // Groupe de fromages à la coupe (ex. Cantal, Salers et Comté) : une seule fois la demande à la ferme, sur la ligne du groupe
+          var aCouper = c.produits.some(function (p) { return p.coupe; });
+          h += '<tr class="cat"><td colspan="3">' + esc(c.nom) +
+            (aCouper ? '<span style="color:#C62828;font-weight:800;margin-left:10px">Mettre le prix et le poids. Merci d’avance</span>' : '') + '</td></tr>';
           c.produits.forEach(function (p) {
-            // Produits à la coupe (ex. Cantal, Salers, Comté) : la ferme indique le prix et le poids de chaque morceau
-            h += '<tr><td>' + esc(p.nom) + '</td><td>' + p.details.join('<br>') +
-              (p.coupe ? '<div style="color:#C62828;font-weight:800;margin-top:4px">Mettre le prix et le poids. Merci d’avance</div>' : '') + '</td><td class="n">' + (p.coupe ? esc(kg(p.poids)) : (p.totalTxt ? esc(p.totalTxt) : p.pieces + ' pièce' + (p.pieces > 1 ? 's' : ''))) + '</td></tr>';
+            h += '<tr><td>' + esc(p.nom) + '</td><td>' + p.details.join('<br>') + '</td><td class="n">' + (p.coupe ? esc(kg(p.poids)) : (p.totalTxt ? esc(p.totalTxt) : p.pieces + ' pièce' + (p.pieces > 1 ? 's' : ''))) + '</td></tr>';
           });
         });
         h += '</tbody></table>';
