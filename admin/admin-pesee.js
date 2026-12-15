@@ -1,7 +1,7 @@
 // Les Fromages Jean-Paul — espace de Jean-Paul : rubrique « Commandes » (liste, préparation, pesée et validation)
 // Après la clôture, JP rassemble les produits de chaque gourmet et coche chaque article prêt.
-// Pour un fromage à la coupe, il indique le prix de la ferme de chaque morceau (sans la livraison,
-// par défaut) ou son poids ; le site ajoute la livraison dans les deux cas.
+// Pour un fromage à la coupe, il tape le poids et le prix écrits par la fermière (sans la livraison)
+// pour chaque morceau ; le prix de la fermière fait foi et le site ajoute la livraison au poids.
 // Quand tous les articles sont cochés, il valide la commande : le montant devient définitif
 // et le gourmet reçoit un seul mail (fromages arrivés + lieu + montant + IBAN).
 (function () {
@@ -36,6 +36,9 @@
     '.pe-saisie { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }',
     '.pe-saisie label { display: flex; align-items: center; gap: 4px; font-size: 13px; color: var(--texte-doux); }',
     '.pe-saisie input { width: 92px; font-size: 18px; padding: 8px 10px; border: 1.5px solid var(--bord); border-radius: 10px; font-family: inherit; text-align: right; }',
+    '.pe-morceau { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; width: 100%; padding: 4px 0; }',
+    '.pe-morceau + .pe-morceau { border-top: 1px dashed var(--bord); }',
+    '.pe-num { width: 100%; font-size: 13px; }',
     '.pe-avec { font-size: 14px; color: var(--texte); white-space: nowrap; }',
     '.pe-avec b { color: var(--canard); }',
     '.pe-saisie input:focus { outline: none; border-color: var(--canard); box-shadow: 0 0 0 3px var(--canard-clair); }',
@@ -56,7 +59,7 @@
 
   var filtre = null;        // 'a_faire' | 'validees' | 'toutes' (au départ : toutes si la campagne est ouverte)
   var filtrePoint = 'tous';
-  var modes = {};           // ligne_id -> 'prix' | 'poids' (le prix par défaut)
+  // (plus de choix Prix / Poids : JP tape les deux)           // ligne_id -> 'prix' | 'poids' (le prix par défaut)
 
   function nombre(v) { var n = Number(String(v).replace(/\s/g, '').replace(',', '.')); return isFinite(n) && n > 0 ? n : 0; }
   function decimal(n) { return n == null ? '' : String(Number(n).toFixed(2)).replace('.', ','); }
@@ -101,7 +104,6 @@
       function articles(c) { return c.lignes.filter(function (l) { return !l.retiree; }); }
       function nbPrets(c) { return c.prete_le ? articles(c).length : articles(c).filter(function (l) { return l.preparee; }).length; }
       function chiffree(l) { return (l.poids_reels && l.poids_reels.length) || (l.prix_reels && l.prix_reels.length); }
-      function modeDe(l) { return modes[l.id] || (l.poids_reels && l.poids_reels.length ? 'poids' : 'prix'); }
       function ville(id) { var p = points.filter(function (x) { return x.id === id; })[0]; return p ? p.ville : ''; }
 
       function etat(c) {
@@ -120,8 +122,8 @@
         return '<div style="display:flex;align-items:baseline;gap:8px;flex-wrap:wrap"><h1 style="font-size:20px;margin:0;flex-grow:1">Commandes</h1>' +
           '<b style="font-size:17px">' + cmds.length + ' commande' + (cmds.length > 1 ? 's' : '') + ' · ' + prix(somme) + (ouverte || validees < cmds.length ? ' (estimé)' : '') + '</b></div>' +
           '<p style="margin:4px 0 0;color:var(--texte-doux);font-size:14px">' + (ouverte
-            ? 'Touchez un gourmet pour voir sa commande. Après la clôture, à l’arrivée des fromages : cochez chaque article prêt (pour la coupe, indiquez le prix de la ferme, sans la livraison, ou le poids de chaque morceau : le site ajoute la livraison), puis validez pour envoyer le montant exact au gourmet.'
-            : 'Rassemblez les produits de chaque gourmet et cochez chaque article prêt. Pour la coupe, indiquez le prix de la ferme, sans la livraison (ou le poids) de chaque morceau : le site ajoute la livraison. Quand tout est coché, validez : le gourmet reçoit un mail avec le lieu, l’heure et le montant exact à payer.') + '</p>' +
+            ? 'Touchez un gourmet pour voir sa commande. Après la clôture, à l’arrivée des fromages : cochez chaque article prêt (pour la coupe, tapez le poids et le prix de la fermière de chaque morceau : le site ajoute la livraison), puis validez pour envoyer le montant exact au gourmet.'
+            : 'Rassemblez les produits de chaque gourmet et cochez chaque article prêt. Pour la coupe, tapez le poids et le prix de la fermière (sans la livraison) de chaque morceau : le site ajoute la livraison. Quand tout est coché, validez : le gourmet reçoit un mail avec le lieu, l’heure et le montant exact à payer.') + '</p>' +
           '<div class="pe-global"><div class="pe-prog"><span><b>' + validees + '</b> commande' + (validees > 1 ? 's' : '') + ' validée' + (validees > 1 ? 's' : '') + ' sur ' + cmds.length + '</span><span>' + (cmds.length ? Math.round(100 * validees / cmds.length) : 0) + ' %</span></div>' + barre(validees, cmds.length) + '</div>' +
           '<div class="pe-global"><div class="pe-prog">' + texteProg(totP, totA) + '</div>' + barre(totP, totA) + '</div>';
       }
@@ -174,41 +176,37 @@
         app.innerHTML = h;
       }
 
-      // Prix d'un morceau livraison comprise, d'après ce que JP tape (prix de la ferme ou poids)
-      function avecLivraison(l, m, v) {
-        if (!(v > 0)) return null;
-        var pk = Number(l.portion.prix_kg || 0), tr = l.portion.offre.produit.transport !== false;
-        if (m === 'prix') return v + (tr && pk > 0 ? v * tauxLivr / pk : 0);
-        if (!pk) return null;
-        return (pk + (tr ? tauxLivr : 0)) * v / 1000;
+      // Prix d'un morceau livraison comprise : prix de la fermière + livraison au poids
+      // (si l'un des deux manque : prix seul + livraison estimée, ou poids × (prix au kilo + livraison))
+      function avecLivraison(l, g, e) {
+        var pk = Number(l.portion.prix_kg || 0), tr = l.portion.offre.produit.transport !== false, t = tr ? tauxLivr : 0;
+        if (e > 0 && g > 0) return e + t * g / 1000;
+        if (e > 0) return e + (pk > 0 ? e * t / pk : 0);
+        if (g > 0 && pk) return (pk + t) * g / 1000;
+        return null;
       }
-      function texteAvec(l, m, v) {
-        var p = avecLivraison(l, m, v);
-        return p == null ? '' : '= <b>' + prix(Math.round(p * 100) / 100) + '</b> avec livraison';
+      function texteAvec(l, g, e) {
+        var p = avecLivraison(l, g, e);
+        if (p == null) return '';
+        return '= <b>' + prix(Math.round(p * 100) / 100) + '</b> avec livraison' +
+          (e > 0 && !(g > 0) ? ' <small>(il manque le poids)</small>' : (g > 0 && !(e > 0) ? ' <small>(il manque le prix)</small>' : ''));
       }
 
       function saisie(l, bloque) {
-        var m = modeDe(l), h = '';
-        h += '<div class="pe-modes" role="group" aria-label="Saisir le prix ou le poids">' +
-          '<button type="button" data-mode="prix" data-l="' + l.id + '" aria-pressed="' + (m === 'prix') + '"' + (bloque ? ' disabled' : '') + '>Prix</button>' +
-          '<button type="button" data-mode="poids" data-l="' + l.id + '" aria-pressed="' + (m === 'poids') + '"' + (bloque ? ' disabled' : '') + '>Poids</button></div>';
-        h += '<div class="pe-saisie">';
+        var h = '<div class="pe-saisie">';
+        var phPrix = decimal(l.portion.prix_kg != null ? l.portion.prix_kg * l.poids_g / 1000 : l.prix_unitaire);
         for (var i = 0; i < l.quantite; i++) {
-          var etiq = l.quantite > 1 ? 'Morceau ' + (i + 1) : (m === 'prix' ? 'Prix' : 'Poids');
-          var v, ph, unite, mode;
-          if (m === 'prix') {
-            v = l.prix_reels && l.prix_reels[i] != null ? decimal(l.prix_reels[i]) : '';
-            ph = decimal(l.portion.prix_kg != null ? l.portion.prix_kg * l.poids_g / 1000 : l.prix_unitaire); unite = '€'; mode = 'decimal';
-          } else {
-            v = l.poids_reels && l.poids_reels[i] ? l.poids_reels[i] : '';
-            ph = l.poids_g; unite = 'g'; mode = 'numeric';
-          }
-          h += '<label>' + etiq + '<input type="text" inputmode="' + mode + '" autocomplete="off" data-ligne="' + l.id + '" data-i="' + i + '" value="' + v + '" placeholder="' + ph + '"' +
-            (bloque ? ' disabled' : '') + ' aria-label="' + (m === 'prix' ? 'Prix de la ferme en euros, sans la livraison' : 'Poids en grammes') + ' : ' + esc(l.portion.offre.produit.nom) + (l.quantite > 1 ? ', morceau ' + (i + 1) : '') + '"> ' + unite +
-            ' <span class="pe-avec" id="avec-' + l.id + '-' + i + '" aria-live="polite">' + texteAvec(l, m, nombre(v)) + '</span></label>';
+          var g = l.poids_reels && l.poids_reels[i] ? l.poids_reels[i] : '';
+          var e = l.prix_reels && l.prix_reels[i] != null ? decimal(l.prix_reels[i]) : '';
+          var nomM = esc(l.portion.offre.produit.nom) + (l.quantite > 1 ? ', morceau ' + (i + 1) : '');
+          h += '<div class="pe-morceau">' + (l.quantite > 1 ? '<b class="pe-num">Morceau ' + (i + 1) + '</b>' : '') +
+            '<label>Poids<input type="text" inputmode="numeric" autocomplete="off" data-ligne="' + l.id + '" data-i="' + i + '" data-k="poids" value="' + g + '" placeholder="' + l.poids_g + '"' +
+            (bloque ? ' disabled' : '') + ' aria-label="Poids en grammes : ' + nomM + '"> g</label>' +
+            '<label>Prix fermière<input type="text" inputmode="decimal" autocomplete="off" data-ligne="' + l.id + '" data-i="' + i + '" data-k="prix" value="' + e + '" placeholder="' + phPrix + '"' +
+            (bloque ? ' disabled' : '') + ' aria-label="Prix de la fermière en euros, sans la livraison : ' + nomM + '"> €</label>' +
+            '<span class="pe-avec" id="avec-' + l.id + '-' + i + '" aria-live="polite">' + texteAvec(l, nombre(g), nombre(e)) + '</span></div>';
         }
-        h += '</div>';
-        if (m === 'prix') h += '<p style="margin:2px 0 6px;font-size:12px;color:var(--texte-doux)">Tapez le prix de la ferme, sans la livraison : le site l’ajoute et affiche le prix avec livraison.</p>';
+        h += '</div><p style="margin:2px 0 6px;font-size:12px;color:var(--texte-doux)">Poids et prix écrits par la fermière (sans la livraison) : le site ajoute la livraison.</p>';
         return h;
       }
 
@@ -287,20 +285,24 @@
         return null;
       }
 
-      // Enregistre les prix ou les poids d'une ligne quand tous ses morceaux sont remplis (ou tous vidés)
+      // Enregistre poids et prix d'une ligne : chaque liste est enregistrée quand tous ses morceaux
+      // sont remplis (ou tous vidés)
       function enregistrer(ligneId) {
         var t = trouverLigne(ligneId); if (!t) return;
-        var m = modeDe(t.l);
-        var champs = app.querySelectorAll('input[data-ligne="' + ligneId + '"]');
-        var vals = Array.prototype.map.call(champs, function (x) { return nombre(x.value); });
-        var pleins = vals.filter(function (v) { return v > 0; }).length;
-        if (pleins && pleins < vals.length) return; // on attend les autres morceaux
-        if (m === 'poids') vals = vals.map(function (v) { return Math.round(v); });
-        else vals = vals.map(function (v) { return Math.round(v * 100) / 100; });
-        var actuel = m === 'poids' ? t.l.poids_reels : t.l.prix_reels;
-        var nouveau = pleins ? vals : null;
-        if (JSON.stringify(nouveau) === JSON.stringify(actuel ? actuel.map(Number) : null)) return;
-        var corps = { p_ligne_id: ligneId, p_poids: m === 'poids' ? nouveau : null, p_prix: m === 'prix' ? nouveau : null };
+        function liste(k, entier) {
+          var champs = app.querySelectorAll('input[data-ligne="' + ligneId + '"][data-k="' + k + '"]');
+          var vals = Array.prototype.map.call(champs, function (x) { return nombre(x.value); });
+          var pleins = vals.filter(function (v) { return v > 0; }).length;
+          if (pleins && pleins < vals.length) return undefined; // on attend les autres morceaux
+          if (!pleins) return null;
+          return vals.map(function (v) { return entier ? Math.round(v) : Math.round(v * 100) / 100; });
+        }
+        var poids = liste('poids', true), prixF = liste('prix', false);
+        if (poids === undefined || prixF === undefined) return;
+        function pareil(a, b) { return JSON.stringify(a) === JSON.stringify(b ? b.map(Number) : null); }
+        if (pareil(poids, t.l.poids_reels) && pareil(prixF, t.l.prix_reels)) return;
+        var nouveau = poids && prixF;   // les deux sont remplis : l'article peut être coché
+        var corps = { p_ligne_id: ligneId, p_poids: poids, p_prix: prixF };
         FJP.api('rpc/saisir_ligne', { method: 'POST', body: corps }).then(function (r) {
           if (r.erreur) {
             FJP.toast({ poids_invalides: 'Poids incorrect (en grammes, entre 1 et 20 000).', prix_invalides: 'Prix incorrect (en euros, entre 0,01 et 2 000).',
@@ -316,7 +318,7 @@
             var li = document.getElementById('ligne-' + ligneId); if (li) li.classList.remove('prete');
           }
           majCommande(t.c);
-          // Tous les morceaux sont chiffrés : l'article est coché tout seul
+          // Poids et prix de tous les morceaux remplis : l'article est coché tout seul
           if (nouveau && !r.preparee && bc) cocher(ligneId, bc);
         }).catch(function (e) { FJP.toast('Erreur : ' + esc(e.message)); });
       }
@@ -325,7 +327,7 @@
         var t = trouverLigne(ligneId); if (!t) return;
         var coche = !t.l.preparee;
         if (coche && t.l.portion.mode === 'coupe' && !chiffree(t.l)) {
-          FJP.toast(modeDe(t.l) === 'prix' ? 'Indiquez d’abord le prix de chaque morceau.' : 'Indiquez d’abord le poids de chaque morceau.');
+          FJP.toast('Indiquez d’abord le poids et le prix de chaque morceau.');
           var champ = app.querySelector('input[data-ligne="' + ligneId + '"]'); if (champ) champ.focus();
           return;
         }
@@ -356,7 +358,8 @@
         var inp = e.target.closest('input[data-ligne]'); if (!inp) return;
         var t = trouverLigne(Number(inp.dataset.ligne)); if (!t) return;
         var s2 = document.getElementById('avec-' + inp.dataset.ligne + '-' + inp.dataset.i);
-        if (s2) s2.innerHTML = texteAvec(t.l, modeDe(t.l), nombre(inp.value));
+        function v(k) { var x = app.querySelector('input[data-ligne="' + inp.dataset.ligne + '"][data-i="' + inp.dataset.i + '"][data-k="' + k + '"]'); return x ? nombre(x.value) : 0; }
+        if (s2) s2.innerHTML = texteAvec(t.l, v('poids'), v('prix'));
       };
       app.onchange = function (e) {
         var inp = e.target.closest('input[data-ligne]');
@@ -380,16 +383,6 @@
         if (o) { var id = Number(o.dataset.ouvrir); ouvert = ouvert === id ? null : id; dessiner(); return; }
         var co = e.target.closest('[data-cocher]');
         if (co) { cocher(Number(co.dataset.cocher), co); return; }
-        var mo = e.target.closest('[data-mode]');
-        if (mo) {
-          var lid = Number(mo.dataset.l);
-          var tl = trouverLigne(lid);
-          if (!tl || modeDe(tl.l) === mo.dataset.mode) return;
-          modes[lid] = mo.dataset.mode;
-          var y = window.scrollY; dessiner(); window.scrollTo(0, y);
-          var ch = app.querySelector('input[data-ligne="' + lid + '"]'); if (ch && !ch.value) ch.focus();
-          return;
-        }
         var v = e.target.closest('[data-valider]');
         if (v) {
           var c = cmds.filter(function (x) { return x.id === Number(v.dataset.valider); })[0];
