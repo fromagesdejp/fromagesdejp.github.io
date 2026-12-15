@@ -47,9 +47,12 @@
     return Promise.all([
       api('campagnes?select=*,points_livraison(*),commandes(count),offres(id,retire,portions(id))&order=cloture.desc'),
       api('gourmets?select=id,prenom,nom&actif=eq.true&order=nom,prenom'),
-      api('fermes?select=*&order=ordre,id')
+      api('fermes?select=*&order=ordre,id'),
+      api('reglages?id=eq.1&select=taux_transport_kg')
     ]).then(function (rr) {
       var camps = rr[0], gourmets = rr[1], fermes = rr[2];
+      var tauxReglages = Number((rr[3][0] || {}).taux_transport_kg || 0);
+      function euros(n) { return Number(n).toFixed(2).replace('.', ',') + ' €'; }
       function nomFerme(id) { var f = fermes.filter(function (x) { return x.id === id; })[0]; return f ? f.nom : ''; }
       var plusieursFermes = fermes.filter(function (f) { return f.actif; }).length > 1 || camps.some(function (c) { return c.ferme_id !== (camps[0] || {}).ferme_id; });
       var nvFerme = null; // ferme choisie pour la nouvelle campagne
@@ -127,6 +130,22 @@
           '<div class="champ"><label for="c-proch">Prochaine commande (facultatif)</label><input id="c-proch" type="date" value="' + esc(c.prochaine_commande || '') + '"></div></div>' +
           '<button class="bouton" type="button" data-enr-camp="' + c.id + '">Enregistrer</button>' +
           '<p style="font-size:13px;color:var(--texte-doux);margin:8px 0 0">Heures de Paris. La campagne s’ouvre et se ferme toute seule à ces heures.</p></section>';
+
+        // Frais de livraison (€ par kg), modifiables tant que la campagne n'est pas terminée
+        var tauxPropre = c.taux_transport_kg != null ? Number(c.taux_transport_kg) : null;
+        var tauxApplique = tauxPropre != null ? tauxPropre : tauxReglages;
+        h += '<section class="carte"><h2 style="font-size:18px;margin:0 0 6px">Frais de livraison</h2>' +
+          '<p style="margin:0 0 10px;font-size:16px">Appliqués à cette campagne : <b>' + euros(tauxApplique) + ' par kg</b>' +
+          (tauxPropre != null ? ' <small style="color:var(--texte-doux)">(tarif propre à la campagne)</small>' : ' <small style="color:var(--texte-doux)">(tarif des Réglages)</small>') + '</p>';
+        if (c.statut === 'terminee') {
+          h += '<p style="margin:0;font-size:13px;color:var(--texte-doux)">Campagne terminée : ce tarif ne change plus.</p></section>';
+        } else {
+          h += '<div class="champ"><label for="c-taux">Tarif de cette campagne (€ par kg)</label>' +
+            '<input id="c-taux" type="text" inputmode="decimal" value="' + (tauxPropre != null ? esc(String(tauxPropre).replace('.', ',')) : '') + '" placeholder="' + esc(String(tauxReglages).replace('.', ',')) + '">' +
+            '<small>Vide = tarif des Réglages (' + euros(tauxReglages) + ' par kg).</small></div>' +
+            '<button class="bouton" type="button" data-enr-taux="' + c.id + '">Enregistrer et recalculer les prix</button>' +
+            '<p style="font-size:13px;color:var(--texte-doux);margin:8px 0 0">Tous les prix de la campagne sont recalculés, même les commandes déjà validées. Seules restent telles quelles les commandes payées et les morceaux dont le prix a été tapé à la main dans « Pesée ».</p></section>';
+        }
 
         // Rappels par mail avant la fin de commande (réglables pour chaque campagne)
         if (Array.isArray(c.rappels)) {
@@ -289,6 +308,26 @@
             ids.forEach(function (k) { var el = document.getElementById(k); if (el && k in garde) el.value = garde[k]; });
             toast(liste.length ? 'Rappels enregistrés' : 'Plus aucun rappel pour cette campagne');
           }).catch(function (er) { b.disabled = false; echec(er); });
+          return;
+        }
+        if (d.enrTaux) {
+          var cT = camps.filter(function (y) { return y.id === Number(d.enrTaux); })[0];
+          var brut = val('c-taux').replace(',', '.');
+          var nouveau = brut === '' ? null : Number(brut);
+          if (nouveau != null && (!isFinite(nouveau) || nouveau < 0 || nouveau > 20)) { toast('Tarif incorrect (en euros par kg, ex. 1,20).'); return; }
+          var avant = cT.taux_transport_kg != null ? Number(cT.taux_transport_kg) : null;
+          if (nouveau === avant) { toast('Tarif inchangé.'); return; }
+          var bT = e.target.closest('[data-enr-taux]'); bT.disabled = true;
+          api('commandes?select=id,prete_le,paye&statut=eq.validee&campagne_id=eq.' + cT.id).then(function (cmds) {
+            var validees = cmds.filter(function (x) { return x.prete_le && !x.paye; }).length;
+            var applique = nouveau != null ? nouveau : tauxReglages;
+            if (!window.confirm('Frais de livraison de « ' + cT.nom + ' » : ' + euros(applique) + ' par kg.\n\nLes prix de toutes les commandes non payées vont être recalculés' +
+                (validees ? ', dont ' + validees + ' commande' + (validees > 1 ? 's' : '') + ' déjà validée' + (validees > 1 ? 's' : '') + ' (aucun mail ne part : renvoyez le nouveau montant avec « Relancer » dans Paiements)' : '') + '.\n\nContinuer ?')) { bT.disabled = false; return; }
+            return api('campagnes?id=eq.' + cT.id, { method: 'PATCH', body: { taux_transport_kg: nouveau } }).then(function () {
+              return recharger('Frais de livraison enregistrés : ' + euros(applique) + ' par kg, prix recalculés' +
+                (validees ? (validees > 1 ? '. Pensez à « Relancer » les ' + validees + ' commandes déjà validées' : '. Pensez à « Relancer » la commande déjà validée') : ''));
+            });
+          }).catch(function (er) { bT.disabled = false; echec(er); });
           return;
         }
         if (d.enrCamp) {

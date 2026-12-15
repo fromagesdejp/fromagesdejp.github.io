@@ -825,7 +825,7 @@
         champ('r-titulaire', 'Titulaire du compte', r.titulaire) +
         '<div class="champ"><label for="r-iban">IBAN (affiché aux gourmets pour le virement)</label><input id="r-iban" value="' + esc(r.iban || '') + '" autocomplete="off" spellcheck="false"></div>' +
         champ('r-signature', 'Signature des messages', r.signature) +
-        '<div class="champ"><label for="r-taux">Supplément transport (€ par kg)</label><input id="r-taux" type="number" step="0.01" min="0" value="' + esc(r.taux_transport_kg) + '"><small>1,50 € par kg = 0,15 € par 100 g</small></div>';
+        '<div class="champ"><label for="r-taux">Frais de livraison par défaut (€ par kg)</label><input id="r-taux" type="number" step="0.01" min="0" value="' + esc(r.taux_transport_kg) + '"><small>Pour les campagnes sans tarif propre. Le tarif vraiment appliqué à une campagne se voit et se change dans « Campagnes ».</small></div>';
       if (aBon) {
         h += '<h2 style="font-size:17px;margin:22px 0 4px">Bas du bon pour la ferme</h2>' +
           '<p style="margin:0 0 10px;font-size:14px;color:var(--texte-doux)">Vos coordonnées, imprimées en bas de chaque bon de commande envoyé à la ferme.</p>' +
