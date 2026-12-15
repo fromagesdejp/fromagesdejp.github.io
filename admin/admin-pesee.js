@@ -306,7 +306,7 @@
         FJP.api('rpc/saisir_ligne', { method: 'POST', body: corps }).then(function (r) {
           if (r.erreur) {
             FJP.toast({ poids_invalides: 'Poids incorrect (en grammes, entre 1 et 20 000).', prix_invalides: 'Prix incorrect (en euros, entre 0,01 et 2 000).',
-              deja_validee: 'Commande déjà validée.', prix_fixe: 'Ce produit a un prix fixe.' }[r.erreur] || 'Erreur');
+              deja_validee: 'Commande déjà validée.', poids_ou_prix: 'Poids et prix pas encore enregistrés : la mise à jour de la base (script 24) n’est pas encore faite. Prévenez Gabriel.', prix_fixe: 'Ce produit a un prix fixe.' }[r.erreur] || 'Erreur');
             return;
           }
           t.l.poids_reels = corps.p_poids; t.l.prix_reels = corps.p_prix; t.l.prix_final = r.prix_final; t.l.preparee = r.preparee;
