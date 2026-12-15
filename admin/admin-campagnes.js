@@ -144,7 +144,7 @@
             '<input id="c-taux" type="text" inputmode="decimal" value="' + (tauxPropre != null ? esc(String(tauxPropre).replace('.', ',')) : '') + '" placeholder="' + esc(String(tauxReglages).replace('.', ',')) + '">' +
             '<small>Vide = tarif des Réglages (' + euros(tauxReglages) + ' par kg).</small></div>' +
             '<button class="bouton" type="button" data-enr-taux="' + c.id + '">Enregistrer et recalculer les prix</button>' +
-            '<p style="font-size:13px;color:var(--texte-doux);margin:8px 0 0">Tous les prix de la campagne sont recalculés, même les commandes déjà validées. Seules restent telles quelles les commandes payées et les morceaux dont le prix a été tapé à la main dans « Pesée ».</p></section>';
+            '<p style="font-size:13px;color:var(--texte-doux);margin:8px 0 0">Tous les prix de la campagne sont recalculés, même les commandes déjà validées et les morceaux déjà pesés ou chiffrés. Seules les commandes payées restent telles quelles.</p></section>';
         }
 
         // Rappels par mail avant la fin de commande (réglables pour chaque campagne)
