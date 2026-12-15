@@ -1,6 +1,7 @@
 // Les Fromages Jean-Paul — espace de Jean-Paul : rubrique « Commandes » (liste, préparation, pesée et validation)
 // Après la clôture, JP rassemble les produits de chaque gourmet et coche chaque article prêt.
-// Pour un fromage à la coupe, il indique le prix de chaque morceau (par défaut) ou son poids.
+// Pour un fromage à la coupe, il indique le prix de la ferme de chaque morceau (sans la livraison,
+// par défaut) ou son poids ; le site ajoute la livraison dans les deux cas.
 // Quand tous les articles sont cochés, il valide la commande : le montant devient définitif
 // et le gourmet reçoit un seul mail (fromages arrivés + lieu + montant + IBAN).
 (function () {
@@ -35,6 +36,8 @@
     '.pe-saisie { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }',
     '.pe-saisie label { display: flex; align-items: center; gap: 4px; font-size: 13px; color: var(--texte-doux); }',
     '.pe-saisie input { width: 92px; font-size: 18px; padding: 8px 10px; border: 1.5px solid var(--bord); border-radius: 10px; font-family: inherit; text-align: right; }',
+    '.pe-avec { font-size: 14px; color: var(--texte); white-space: nowrap; }',
+    '.pe-avec b { color: var(--canard); }',
     '.pe-saisie input:focus { outline: none; border-color: var(--canard); box-shadow: 0 0 0 3px var(--canard-clair); }',
     '.pe-total { display: flex; justify-content: space-between; align-items: baseline; margin: 12px 0; padding-top: 10px; border-top: 2px solid #EEF1F2; font-size: 17px; }',
     '.pe-total b { font-size: 22px; }',
@@ -70,13 +73,17 @@
     if (!filtre) filtre = ouverte ? 'toutes' : 'a_faire';
 
     var MOYENS = { virement: 'virement', especes: 'espèces', cheque: 'chèque', autre: 'autre' };
-    var fermes = [], gourmets = [];
+    var fermes = [], gourmets = [], tauxLivr = 0;
     return Promise.all([
       FJP.api('fermes?select=id,nom,ordre&order=ordre,id').catch(function () { return []; }),
-      FJP.api('gourmets?select=id,prenom,nom,jeton&actif=eq.true&order=nom,prenom').catch(function () { return []; })
-    ]).then(function (rr) { fermes = rr[0]; gourmets = rr[1]; return FJP.api('commandes?select=id,reference,montant,paye,moyen,commentaire,prete_le,point_id,gourmet_id,' +
+      FJP.api('gourmets?select=id,prenom,nom,jeton&actif=eq.true&order=nom,prenom').catch(function () { return []; }),
+      FJP.api('reglages?id=eq.1&select=taux_transport_kg').catch(function () { return []; })
+    ]).then(function (rr) {
+      fermes = rr[0]; gourmets = rr[1];
+      tauxLivr = campagne.taux_transport_kg != null ? Number(campagne.taux_transport_kg) : Number((rr[2][0] || {}).taux_transport_kg || 0);
+      return FJP.api('commandes?select=id,reference,montant,paye,moyen,commentaire,prete_le,point_id,gourmet_id,' +
       'gourmet:gourmets(id,prenom,nom,email,telephone,jeton),' +
-      'lignes(id,quantite,prix_unitaire,poids_g,poids_reels,prix_reels,prix_final,preparee,retiree,portion:portions(libelle,mode,ordre,offre:offres(ordre,produit:produits(nom,ferme_id))))' +
+      'lignes(id,quantite,prix_unitaire,poids_g,poids_reels,prix_reels,prix_final,preparee,retiree,portion:portions(libelle,mode,ordre,prix_kg,offre:offres(ordre,produit:produits(nom,ferme_id,transport))))' +
       '&campagne_id=eq.' + campagne.id + '&statut=eq.validee'); }).then(function (cmds) {
       var ouvert = null; // commande dépliée
       // Lignes rangées ferme par ferme, puis dans l'ordre de la liste
@@ -113,8 +120,8 @@
         return '<div style="display:flex;align-items:baseline;gap:8px;flex-wrap:wrap"><h1 style="font-size:20px;margin:0;flex-grow:1">Commandes</h1>' +
           '<b style="font-size:17px">' + cmds.length + ' commande' + (cmds.length > 1 ? 's' : '') + ' · ' + prix(somme) + (ouverte || validees < cmds.length ? ' (estimé)' : '') + '</b></div>' +
           '<p style="margin:4px 0 0;color:var(--texte-doux);font-size:14px">' + (ouverte
-            ? 'Touchez un gourmet pour voir sa commande. Après la clôture, à l’arrivée des fromages : cochez chaque article prêt (pour la coupe, indiquez le prix ou le poids de chaque morceau), puis validez pour envoyer le montant exact au gourmet.'
-            : 'Rassemblez les produits de chaque gourmet et cochez chaque article prêt. Pour la coupe, indiquez le prix (ou le poids) de chaque morceau. Quand tout est coché, validez : le gourmet reçoit un mail avec le lieu, l’heure et le montant exact à payer.') + '</p>' +
+            ? 'Touchez un gourmet pour voir sa commande. Après la clôture, à l’arrivée des fromages : cochez chaque article prêt (pour la coupe, indiquez le prix de la ferme, sans la livraison, ou le poids de chaque morceau : le site ajoute la livraison), puis validez pour envoyer le montant exact au gourmet.'
+            : 'Rassemblez les produits de chaque gourmet et cochez chaque article prêt. Pour la coupe, indiquez le prix de la ferme, sans la livraison (ou le poids) de chaque morceau : le site ajoute la livraison. Quand tout est coché, validez : le gourmet reçoit un mail avec le lieu, l’heure et le montant exact à payer.') + '</p>' +
           '<div class="pe-global"><div class="pe-prog"><span><b>' + validees + '</b> commande' + (validees > 1 ? 's' : '') + ' validée' + (validees > 1 ? 's' : '') + ' sur ' + cmds.length + '</span><span>' + (cmds.length ? Math.round(100 * validees / cmds.length) : 0) + ' %</span></div>' + barre(validees, cmds.length) + '</div>' +
           '<div class="pe-global"><div class="pe-prog">' + texteProg(totP, totA) + '</div>' + barre(totP, totA) + '</div>';
       }
@@ -167,6 +174,19 @@
         app.innerHTML = h;
       }
 
+      // Prix d'un morceau livraison comprise, d'après ce que JP tape (prix de la ferme ou poids)
+      function avecLivraison(l, m, v) {
+        if (!(v > 0)) return null;
+        var pk = Number(l.portion.prix_kg || 0), tr = l.portion.offre.produit.transport !== false;
+        if (m === 'prix') return v + (tr && pk > 0 ? v * tauxLivr / pk : 0);
+        if (!pk) return null;
+        return (pk + (tr ? tauxLivr : 0)) * v / 1000;
+      }
+      function texteAvec(l, m, v) {
+        var p = avecLivraison(l, m, v);
+        return p == null ? '' : '= <b>' + prix(Math.round(p * 100) / 100) + '</b> avec livraison';
+      }
+
       function saisie(l, bloque) {
         var m = modeDe(l), h = '';
         h += '<div class="pe-modes" role="group" aria-label="Saisir le prix ou le poids">' +
@@ -178,15 +198,18 @@
           var v, ph, unite, mode;
           if (m === 'prix') {
             v = l.prix_reels && l.prix_reels[i] != null ? decimal(l.prix_reels[i]) : '';
-            ph = decimal(l.prix_unitaire); unite = '€'; mode = 'decimal';
+            ph = decimal(l.portion.prix_kg != null ? l.portion.prix_kg * l.poids_g / 1000 : l.prix_unitaire); unite = '€'; mode = 'decimal';
           } else {
             v = l.poids_reels && l.poids_reels[i] ? l.poids_reels[i] : '';
             ph = l.poids_g; unite = 'g'; mode = 'numeric';
           }
           h += '<label>' + etiq + '<input type="text" inputmode="' + mode + '" autocomplete="off" data-ligne="' + l.id + '" data-i="' + i + '" value="' + v + '" placeholder="' + ph + '"' +
-            (bloque ? ' disabled' : '') + ' aria-label="' + (m === 'prix' ? 'Prix en euros' : 'Poids en grammes') + ' : ' + esc(l.portion.offre.produit.nom) + (l.quantite > 1 ? ', morceau ' + (i + 1) : '') + '"> ' + unite + '</label>';
+            (bloque ? ' disabled' : '') + ' aria-label="' + (m === 'prix' ? 'Prix de la ferme en euros, sans la livraison' : 'Poids en grammes') + ' : ' + esc(l.portion.offre.produit.nom) + (l.quantite > 1 ? ', morceau ' + (i + 1) : '') + '"> ' + unite +
+            ' <span class="pe-avec" id="avec-' + l.id + '-' + i + '" aria-live="polite">' + texteAvec(l, m, nombre(v)) + '</span></label>';
         }
-        return h + '</div>';
+        h += '</div>';
+        if (m === 'prix') h += '<p style="margin:2px 0 6px;font-size:12px;color:var(--texte-doux)">Tapez le prix de la ferme, sans la livraison : le site l’ajoute et affiche le prix avec livraison.</p>';
+        return h;
       }
 
       function detail(c) {
@@ -328,6 +351,13 @@
 
       dessiner();
 
+      // Prix avec livraison affiché à côté de chaque case, pendant la saisie
+      app.oninput = function (e) {
+        var inp = e.target.closest('input[data-ligne]'); if (!inp) return;
+        var t = trouverLigne(Number(inp.dataset.ligne)); if (!t) return;
+        var s2 = document.getElementById('avec-' + inp.dataset.ligne + '-' + inp.dataset.i);
+        if (s2) s2.innerHTML = texteAvec(t.l, modeDe(t.l), nombre(inp.value));
+      };
       app.onchange = function (e) {
         var inp = e.target.closest('input[data-ligne]');
         if (inp) enregistrer(Number(inp.dataset.ligne));
