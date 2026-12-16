@@ -64,3 +64,17 @@ button:focus-visible, a:focus-visible { outline: 3px solid var(--fromage); outli
 .zoom-photo { position: fixed; inset: 0; z-index: 1000; background: rgba(10, 30, 36, .88); display: flex; align-items: center; justify-content: center; padding: 16px; cursor: zoom-out; }
 .zoom-photo img { max-width: 100%; max-height: 100%; border-radius: 14px; }
 .zoom-photo button { position: absolute; top: 12px; right: 14px; width: 44px; height: 44px; border-radius: 50%; border: none; background: #fff; font-size: 26px; line-height: 1; cursor: pointer; }
+
+/* Partage d'une commande entre plusieurs personnes (essai) */
+.partage h2 { font-size: 19px; margin: 0 0 6px; }
+.pt-aide { font-size: 14px; color: var(--texte-doux); margin: 0 0 10px; }
+.pt-ajout { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
+.pt-ajout input { flex: 1 1 160px; min-height: 44px; padding: 0 12px; border: 2px solid var(--bord, #D5E0E3); border-radius: 12px; font: inherit; }
+.pt-noms { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 10px; }
+.pt-noms span { background: #E3F4F5; color: var(--canard, #0B6E78); border-radius: 999px; padding: 3px 12px; font-size: 14px; font-weight: 700; }
+.pt-ligne { display: grid; grid-template-columns: 1fr auto; gap: 4px 10px; align-items: center; padding: 8px 0; border-top: 1px solid #EEF1F2; font-size: 15px; }
+.pt-ligne small, .pt-sous-total small { display: block; font-size: 13px; color: var(--texte-doux); }
+.pt-ligne select { grid-column: 1 / -1; min-height: 42px; border: 2px solid var(--bord, #D5E0E3); border-radius: 10px; padding: 0 10px; font: inherit; background: #fff; }
+.pt-titre { font-size: 16px; margin: 16px 0 4px; }
+.pt-sous-total { display: flex; justify-content: space-between; gap: 12px; padding: 8px 0; border-top: 1px solid #EEF1F2; }
+.pt-sous-total > b { font-size: 17px; white-space: nowrap; }

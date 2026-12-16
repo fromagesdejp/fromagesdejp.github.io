@@ -199,6 +199,66 @@
     app.innerHTML = h;
   }
 
+  // ---------- Partage d'une commande entre plusieurs personnes (essai) ----------
+  // Chaque unité (morceau pesé ou pièce) est attribuée à une personne ; « Moi » par défaut.
+  function nomsPartage(dc) {
+    var noms = [];
+    try { noms = JSON.parse(lire('fjp_noms_' + dc.reference) || '[]'); } catch (e) { noms = []; }
+    dc.lignes.forEach(function (l) { (l.pour || []).forEach(function (n) { if (n && noms.indexOf(n) < 0) noms.push(n); }); });
+    return noms;
+  }
+  function unitesPartage(dc) {
+    var u = [];
+    dc.lignes.forEach(function (l) {
+      if (l.retiree || !l.unites) return;
+      l.unites.forEach(function (p, i) {
+        var detail = l.quantite > 1 ? 'morceau ' + (i + 1) : '';
+        if (dc.prete && l.poids_reels && l.poids_reels[i]) detail = (detail ? detail + ', ' : '') + poidsPrecis(l.poids_reels[i]);
+        u.push({ l: l, i: i, prix: Number(p), pour: (l.pour && l.pour[i]) || '', nom: l.nom, detail: detail });
+      });
+    });
+    return u;
+  }
+  function cartePartage(dc) {
+    var noms = nomsPartage(dc), unites = unitesPartage(dc);
+    if (!unites.length) return '';
+    var ref = esc(dc.reference);
+    var h = '<section class="carte partage" data-partage="' + ref + '"><h2>Partager entre plusieurs personnes</h2>' +
+      '<p class="pt-aide">Indiquez à qui va chaque fromage : le site calcule ce que chacun vous doit. ' +
+      (dc.prete ? '' : 'Les prix sont estimés jusqu’à la pesée. ') + 'Rien ne change pour Jean-Paul : c’est toujours vous qui le payez.</p>' +
+      '<div class="pt-ajout"><input type="text" maxlength="40" placeholder="Prénom (ex. Marie)" aria-label="Prénom de la personne à ajouter" data-pt-nom="' + ref + '">' +
+      '<button type="button" class="petit-bouton" data-pt-ajouter="' + ref + '">+ Ajouter une personne</button></div>';
+    if (noms.length) {
+      h += '<p class="pt-noms">' + ['Moi'].concat(noms).map(function (n) { return '<span>' + esc(n) + '</span>'; }).join('') + '</p>';
+    }
+    h += '<div class="pt-liste">';
+    unites.forEach(function (u) {
+      h += '<div class="pt-ligne"><span>' + esc(u.nom) + (u.detail ? '<small>' + esc(u.detail) + '</small>' : '') + '</span>' +
+        '<b>' + prix(u.prix) + '</b>' +
+        '<select data-pt-ligne="' + u.l.id + '" data-pt-i="' + u.i + '" data-pt-ref="' + ref + '" aria-label="Pour qui : ' + esc(u.nom) + (u.detail ? ', ' + esc(u.detail) : '') + '"' + (noms.length ? '' : ' disabled') + '>' +
+        ['Moi'].concat(noms).map(function (n) { var v = n === 'Moi' ? '' : n; return '<option value="' + esc(v) + '"' + (u.pour === v ? ' selected' : '') + '>' + esc(n) + '</option>'; }).join('') +
+        '</select></div>';
+    });
+    h += '</div>';
+    // Sous-totaux
+    var tot = {}, detail = {};
+    unites.forEach(function (u) {
+      var k = u.pour || 'Moi';
+      tot[k] = (tot[k] || 0) + u.prix;
+      (detail[k] = detail[k] || []).push(u.nom.replace(/,.*$/, '') + (u.detail ? ' (' + u.detail + ')' : ''));
+    });
+    var qui = ['Moi'].concat(noms).filter(function (n) { return tot[n]; });
+    h += '<h3 class="pt-titre">Ce que chacun vous doit</h3>';
+    qui.forEach(function (n) {
+      h += '<div class="pt-sous-total"><div><b>' + esc(n) + '</b><small>' + esc(detail[n].join(' · ')) + '</small></div><b>' + prix(Math.round(tot[n] * 100) / 100) + '</b></div>';
+    });
+    if (!noms.length) h += '<p class="pt-aide" style="margin-top:6px">Ajoutez d’abord une personne, puis choisissez à qui va chaque fromage.</p>';
+    h += '</section>';
+    return h;
+  }
+  function dcParRef(ref) { return dernieres.filter(function (x) { return x.reference === ref; })[0]; }
+  function redessinerPartage() { var y = window.scrollY; if (data && data.campagne) afficher(); else afficherFermee(); window.scrollTo(0, y); }
+
   // Commande d'une campagne close : en attente de pesée, puis montant exact à payer
   function carteDerniere(dc) {
     var h = '<section class="carte"><h1 style="font-size:20px">Ma commande « ' + esc(dc.campagne) + ' »</h1>' +
@@ -226,6 +286,7 @@
         esc([dc.point.ville, dc.point.lieu, dc.point.heure].filter(Boolean).join(', ')) + '</p>';
     }
     h += '</section>';
+    if (dc.partage) h += cartePartage(dc);
     if (dc.prete) {
       var r = (data && data.reglages) || {};
       h += '<section class="carte virement"><h2>' + (dc.paye ? 'Paiement reçu, merci !' : 'Pour payer par virement') + '</h2>';
@@ -573,6 +634,22 @@
     if (p) p.classList.toggle('ouverte');
   });
 
+  // Partage : choix de la personne pour un morceau
+  app.addEventListener('change', function (e) {
+    var sel = e.target.closest && e.target.closest('select[data-pt-ligne]'); if (!sel) return;
+    var dcP = dcParRef(sel.dataset.ptRef); if (!dcP) return;
+    var l = dcP.lignes.filter(function (x) { return x.id === Number(sel.dataset.ptLigne); })[0]; if (!l) return;
+    var pour = [];
+    for (var i = 0; i < l.quantite; i++) {
+      var s2 = app.querySelector('select[data-pt-ligne="' + l.id + '"][data-pt-i="' + i + '"]');
+      pour.push(s2 ? s2.value : ((l.pour && l.pour[i]) || ''));
+    }
+    sel.disabled = true;
+    rpc('partager_ligne', { p_jeton: jeton, p_ligne_id: l.id, p_pour: pour }).then(function (r) {
+      if (r.erreur) throw new Error(r.erreur);
+      l.pour = r.pour; redessinerPartage();
+    }).catch(function () { sel.disabled = false; window.alert('Le choix n’a pas pu être enregistré. Vérifiez votre connexion et réessayez.'); });
+  });
   app.addEventListener('click', function (e) {
     var t = e.target.closest('button');
     if (!t) return;
@@ -604,6 +681,17 @@
     if (t.dataset.pdf !== undefined) { telechargerPdf(t); return; }
     if (t.id === 'valider') { valider(); return; }
     if (t.id === 'modifier') { vue = 'bon'; alerte = null; afficher(); window.scrollTo(0, 0); return; }
+    if (t.dataset.ptAjouter) {
+      var dcA = dcParRef(t.dataset.ptAjouter); if (!dcA) return;
+      var champ = app.querySelector('input[data-pt-nom="' + t.dataset.ptAjouter + '"]');
+      var nom = champ ? champ.value.trim().slice(0, 40) : '';
+      if (!nom || nom.toLowerCase() === 'moi') { if (champ) champ.focus(); return; }
+      var liste = nomsPartage(dcA);
+      if (liste.indexOf(nom) < 0) liste.push(nom);
+      stocker('fjp_noms_' + dcA.reference, JSON.stringify(liste));
+      redessinerPartage();
+      return;
+    }
     if (t.dataset.copier) {
       var ref = t.dataset.copier;
       var fait = function () { t.textContent = 'Copié !'; setTimeout(function () { t.textContent = 'Copier'; }, 2000); };
