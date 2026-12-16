@@ -76,5 +76,7 @@ button:focus-visible, a:focus-visible { outline: 3px solid var(--fromage); outli
 .pt-ligne small, .pt-sous-total small { display: block; font-size: 13px; color: var(--texte-doux); }
 .pt-ligne select { grid-column: 1 / -1; min-height: 42px; border: 2px solid var(--bord, #D5E0E3); border-radius: 10px; padding: 0 10px; font: inherit; background: #fff; }
 .pt-titre { font-size: 16px; margin: 16px 0 4px; }
-.pt-sous-total { display: flex; justify-content: space-between; gap: 12px; padding: 8px 0; border-top: 1px solid #EEF1F2; }
+.pt-sous-total { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px 12px; padding: 8px 0; border-top: 1px solid #EEF1F2; }
+.pt-sous-total > div:first-child { flex: 1 1 0; }
+.pt-recap-btns { flex-basis: 100%; display: flex; gap: 8px; flex-wrap: wrap; }
 .pt-sous-total > b { font-size: 17px; white-space: nowrap; }

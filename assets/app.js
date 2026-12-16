@@ -214,7 +214,7 @@
       l.unites.forEach(function (p, i) {
         var detail = l.quantite > 1 ? 'morceau ' + (i + 1) : '';
         if (dc.prete && l.poids_reels && l.poids_reels[i]) detail = (detail ? detail + ', ' : '') + poidsPrecis(l.poids_reels[i]);
-        u.push({ l: l, i: i, prix: Number(p), pour: (l.pour && l.pour[i]) || '', nom: l.nom, detail: detail });
+        u.push({ l: l, i: i, prix: Number(p), pour: (l.pour && l.pour[i]) || '', nom: l.nom, detail: detail, lait: l.lait });
       });
     });
     return u;
@@ -250,11 +250,71 @@
     var qui = ['Moi'].concat(noms).filter(function (n) { return tot[n]; });
     h += '<h3 class="pt-titre">Ce que chacun vous doit</h3>';
     qui.forEach(function (n) {
-      h += '<div class="pt-sous-total"><div><b>' + esc(n) + '</b><small>' + esc(detail[n].join(' · ')) + '</small></div><b>' + prix(Math.round(tot[n] * 100) / 100) + '</b></div>';
+      h += '<div class="pt-sous-total"><div><b>' + esc(n) + '</b><small>' + esc(detail[n].join(' · ')) + '</small></div><b>' + prix(Math.round(tot[n] * 100) / 100) + '</b>' +
+        '<div class="pt-recap-btns"><button type="button" class="petit-bouton" data-pt-pdf="' + ref + '" data-pt-qui="' + esc(n) + '">⬇ Télécharger le récap</button>' +
+        (peutPartagerFichier() ? '<button type="button" class="petit-bouton" data-pt-pdf="' + ref + '" data-pt-qui="' + esc(n) + '" data-pt-envoyer="1">Envoyer…</button>' : '') +
+        '</div></div>';
     });
     if (!noms.length) h += '<p class="pt-aide" style="margin-top:6px">Ajoutez d’abord une personne, puis choisissez à qui va chaque fromage.</p>';
     h += '</section>';
     return h;
+  }
+  // Récapitulatif d'une personne en PDF (à transférer) : produits, logos animaux, poids, prix, total
+  function peutPartagerFichier() {
+    try { return !!(navigator.canShare && window.File && navigator.canShare({ files: [new File(['x'], 'x.pdf', { type: 'application/pdf' })] })); } catch (e) { return false; }
+  }
+  function htmlRecapPersonne(dc, qui) {
+    var us = unitesPartage(dc).filter(function (u) { return (u.pour || 'Moi') === qui; });
+    var total = Math.round(us.reduce(function (a, u) { return a + u.prix; }, 0) * 100) / 100;
+    var h = '<div style="font-family:Nunito,Arial,sans-serif;color:#12313F;width:640px;padding:28px;background:#fff">' +
+      '<div style="display:flex;align-items:center;gap:14px;border-bottom:3px solid #F5A623;padding-bottom:12px">' +
+      '<img src="images/logo.png" style="width:56px;height:56px"><div><div style="font-size:24px;font-weight:800;color:#0B6E78">Les Fromages Jean-Paul</div>' +
+      '<div style="font-size:15px">' + esc(dc.campagne) + (dc.ferme ? ' · ' + esc(dc.ferme) : '') + '</div></div></div>' +
+      '<div style="font-size:22px;font-weight:800;margin:18px 0 4px">Pour ' + esc(qui) + '</div>' +
+      (dc.point && dc.point.date_livraison ? '<div style="font-size:14px;color:#3D5560;margin-bottom:10px">Livraison ' + esc(dateSimple(dc.point.date_livraison)) + '</div>' : '');
+    us.forEach(function (u) {
+      var img = PICTOS[u.lait] ? 'images/lait-' + PICTOS[u.lait] + '.png' : '';
+      h += '<div style="display:flex;align-items:center;gap:12px;border-bottom:1px solid #E2E8EA;padding:10px 0;page-break-inside:avoid">' +
+        (img ? '<img src="' + img + '" style="width:44px;height:44px;border-radius:10px;background:#E3F4F5;flex:none">' : '<div style="width:44px;flex:none"></div>') +
+        '<div style="flex-grow:1"><div style="font-weight:800;font-size:16px">' + esc(u.nom.replace(/,.*$/, '')) + '</div>' +
+        (u.detail ? '<div style="font-size:13px;color:#3D5560">' + esc(u.detail) + '</div>' : '') + '</div>' +
+        '<div style="font-weight:800;font-size:16px;white-space:nowrap">' + esc(prix(u.prix)) + '</div></div>';
+    });
+    h += '<div style="display:flex;justify-content:space-between;align-items:center;margin-top:14px;padding:12px 16px;background:#FDF0D5;border-radius:12px;font-size:20px;font-weight:800">' +
+      '<span>Total</span><span>' + esc(prix(total)) + '</span></div>' +
+      '<p style="font-size:12px;color:#3D5560;margin-top:12px">' + (dc.prete ? 'Prix au poids réel, livraison comprise.' : 'Prix estimés : le montant exact sera connu à la pesée.') + '</p></div>';
+    return h;
+  }
+  function recapPersonne(bouton) {
+    var dc = dcParRef(bouton.dataset.ptPdf), qui = bouton.dataset.ptQui, envoyer = !!bouton.dataset.ptEnvoyer;
+    if (!dc) return;
+    var libelle = bouton.textContent;
+    bouton.disabled = true; bouton.textContent = 'Préparation…';
+    var boite = document.createElement('div');
+    boite.style.cssText = 'position:fixed;left:-10000px;top:0';
+    boite.innerHTML = htmlRecapPersonne(dc, qui);
+    document.body.appendChild(boite);
+    var nomFichier = 'Fromages - ' + qui.replace(/[^\p{L}\p{N} ._-]/gu, '').trim() + '.pdf';
+    chargerOutilPdf().then(function () {
+      return window.html2pdf().set({ margin: 8, image: { type: 'jpeg', quality: 0.92 },
+        html2canvas: { scale: 2, useCORS: true }, jsPDF: { unit: 'mm', format: 'a4' }, pagebreak: { mode: ['css', 'legacy'] } })
+        .from(boite.firstChild).outputPdf('blob');
+    }).then(function (blob) {
+      if (envoyer) {
+        var f = new File([blob], nomFichier, { type: 'application/pdf' });
+        return navigator.share({ files: [f], title: nomFichier }).catch(function (err) {
+          if (err && err.name === 'AbortError') return;
+          telechargerBlob(blob, nomFichier);
+        });
+      }
+      telechargerBlob(blob, nomFichier);
+    }).catch(function () {
+      window.alert('Le récapitulatif n’a pas pu être préparé. Vérifiez votre connexion Internet et réessayez.');
+    }).then(function () { boite.remove(); bouton.disabled = false; bouton.textContent = libelle; });
+  }
+  function telechargerBlob(blob, nom) {
+    var a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = nom;
+    document.body.appendChild(a); a.click(); setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 10000);
   }
   function dcParRef(ref) { return dernieres.filter(function (x) { return x.reference === ref; })[0]; }
   function redessinerPartage() { var y = window.scrollY; if (data && data.campagne) afficher(); else afficherFermee(); window.scrollTo(0, y); }
@@ -707,6 +767,7 @@
       return;
     }
     if (t.dataset.pdf !== undefined) { telechargerPdf(t); return; }
+    if (t.dataset.ptPdf) { recapPersonne(t); return; }
     if (t.id === 'valider') { valider(); return; }
     if (t.id === 'modifier') { vue = 'bon'; alerte = null; afficher(); window.scrollTo(0, 0); return; }
     if (t.dataset.ptAjouter) {
