@@ -183,7 +183,7 @@
   }
   function afficherFermee() {
     var d = data;
-    var h = dernieres.map(carteDerniere).join('');
+    var h = carteVirementUnique() + dernieres.map(carteDerniere).join('');
     h += '<div class="carte"><h1' + (dernieres.length ? ' style="font-size:19px"' : '') + '>Pas de commande en cours</h1>';
     if (d.prochaine_commande) h += '<p>Prochaine commande prévue : <b>' + esc(dateSimple(d.prochaine_commande)) + '</b>. Vous recevrez un mail à l’ouverture.</p>';
     else h += '<p>Vous recevrez un mail dès que la prochaine commande sera ouverte.</p>';
@@ -258,6 +258,34 @@
   }
   function dcParRef(ref) { return dernieres.filter(function (x) { return x.reference === ref; })[0]; }
   function redessinerPartage() { var y = window.scrollY; if (data && data.campagne) afficher(); else afficherFermee(); window.scrollTo(0, y); }
+
+  // Plusieurs commandes validées et non payées (une par ferme) : tout payer en un seul virement
+  function aPayerEnsemble() { return dernieres.filter(function (x) { return x.prete && !x.paye; }); }
+  function referenceUnique(l) {
+    // « FROM 010 LAVEAU » + « FROM 009 LAVEAU » → « FROM 009+010 LAVEAU »
+    var nums = [], nom = '';
+    l.forEach(function (x) { var m = /^FROM\s+(\d+)\s*(.*)$/.exec(x.reference || ''); if (m) { nums.push(m[1]); nom = nom || m[2]; } });
+    if (nums.length !== l.length) return l.map(function (x) { return x.reference; }).join(' + ');
+    return 'FROM ' + nums.sort().join('+') + (nom ? ' ' + nom : '');
+  }
+  function carteVirementUnique() {
+    var l = aPayerEnsemble();
+    if (l.length < 2) return '';
+    var r = (data && data.reglages) || {}, ref = referenceUnique(l);
+    var total = l.reduce(function (a, x) { return a + Number(x.montant); }, 0);
+    var h = '<section class="carte virement"><h2>Tout payer en un seul virement</h2>' +
+      '<p style="margin:0 0 8px">Vos ' + l.length + ' commandes sont arrivées. Vous pouvez les régler ensemble :</p>';
+    l.forEach(function (x) { h += '<div class="recap-ligne"><span>' + esc(x.ferme || x.campagne) + '</span><b>' + prix(x.montant) + '</b></div>'; });
+    h += '<div class="recap-total"><span>Total à virer</span><b>' + prix(total) + '</b></div>';
+    if (r.iban) {
+      if (r.titulaire) h += '<div class="etiq">Titulaire</div><div class="val">' + esc(r.titulaire) + '</div>';
+      h += '<div class="etiq">IBAN</div><div class="val">' + esc(r.iban) + '</div>';
+    }
+    h += '<div class="etiq">À écrire dans le libellé du virement</div><div class="ref"><div class="val">' + esc(ref) + '</div>' +
+      '<button type="button" class="petit-bouton" data-copier="' + esc(ref) + '">Copier</button></div>' +
+      '<p style="font-size:13px;color:var(--texte-doux);margin:8px 0 0">Ou payez chaque commande séparément, comme indiqué plus bas.</p></section>';
+    return h;
+  }
 
   // Commande d'une campagne close : en attente de pesée, puis montant exact à payer
   function carteDerniere(dc) {
@@ -361,7 +389,7 @@
     var d = data, c = d.campagne, fin = new Date(c.cloture);
     var h = '';
     // Commande précédente pesée mais pas encore payée : on la rappelle en haut
-    h += dernieres.filter(function (x) { return x.prete && !x.paye; }).map(carteDerniere).join('');
+    h += carteVirementUnique() + dernieres.filter(function (x) { return x.prete && !x.paye; }).map(carteDerniere).join('');
     h += choixCampagnes();
     h += bandeauAdmin();
     h += '<section class="carte"><h1>' + esc(c.nom) + '</h1>';
@@ -483,7 +511,7 @@
     var pt = d.points.filter(function (p) { return p.id === cmd.point_id; })[0];
     var h = '';
     if (alerte) h += '<div class="bandeau ' + alerte.type + '" role="alert">' + alerte.html + '</div>';
-    h += dernieres.filter(function (x) { return x.prete && !x.paye; }).map(carteDerniere).join('');
+    h += carteVirementUnique() + dernieres.filter(function (x) { return x.prete && !x.paye; }).map(carteDerniere).join('');
     h += choixCampagnes();
     h += bandeauAdmin();
     h += '<section class="carte"><div class="coche" aria-hidden="true"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></div>' +

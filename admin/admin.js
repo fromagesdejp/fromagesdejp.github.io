@@ -186,7 +186,7 @@
   }
 
   function chargerCommandes() {
-    return api('commandes?select=id,numero,reference,montant,paye,moyen,paye_le,montant_recu,recupere,commentaire,point_id,prete_le,created_at,updated_at,' +
+    return api('commandes?select=id,numero,reference,montant,paye,moyen,paye_le,montant_recu,recupere,commentaire,point_id,prete_le,created_at,updated_at,gourmet_id,' +
       'gourmet:gourmets(prenom,nom,email,telephone),' +
       'lignes(quantite,prix_unitaire,retiree,poids_reels,prix_final,portion:portions(libelle,ordre,offre:offres(ordre,produit:produits(nom))))' +
       '&campagne_id=eq.' + campagne.id + '&statut=eq.validee&order=created_at.desc');
@@ -283,8 +283,16 @@
   // ---------- Paiements ----------
   function vuePaiements() {
     if (!campagne) { sansCampagne(); return; }
-    return chargerCommandes().then(function (cmds) {
+    return Promise.all([
+      chargerCommandes(),
+      // Commandes validées et non payées des mêmes gourmets dans les autres campagnes (autre ferme) :
+      // le gourmet peut tout payer en un seul virement
+      api('commandes?select=id,reference,montant,gourmet_id,paye,campagne:campagnes(nom,statut)&statut=eq.validee&paye=eq.false&prete_le=not.is.null&campagne_id=neq.' + campagne.id)
+        .then(function (l) { return l.filter(function (x) { return x.campagne && x.campagne.statut !== 'terminee'; }); }).catch(function () { return []; })
+    ]).then(function (rr) {
+      var cmds = rr[0], autres = rr[1];
       var recherche = '';
+      function autresDe(c) { return autres.filter(function (x) { return x.gourmet_id === c.gourmet_id && !x.paye; }); }
       function dessiner() {
         var payes = cmds.filter(function (c) { return c.paye; });
         // Seules les commandes validées par JP (après la pesée) peuvent être payées
@@ -295,7 +303,8 @@
         var vis = aPayer.filter(function (c) {
           if (!q) return true;
           var g = c.gourmet || {};
-          return (g.prenom + ' ' + g.nom + ' ' + (c.reference || '')).toLowerCase().indexOf(q) >= 0 || String(Number(c.montant).toFixed(2)).indexOf(q) >= 0;
+          var tot = autresDe(c).reduce(function (a, x) { return a + Number(x.montant); }, Number(c.montant));
+          return (g.prenom + ' ' + g.nom + ' ' + (c.reference || '')).toLowerCase().indexOf(q) >= 0 || String(Number(c.montant).toFixed(2)).indexOf(q) >= 0 || String(tot.toFixed(2)).indexOf(q) >= 0;
         }).sort(function (a, b) { return (a.gourmet.nom || '').localeCompare(b.gourmet.nom || ''); });
         var h = '<section class="carte"><div class="grille2" style="grid-template-columns:repeat(3,minmax(0,1fr))">' +
           '<div class="stat"><b>' + payes.length + '</b><span>payés</span></div>' +
@@ -309,10 +318,14 @@
         vis.forEach(function (c) {
           var g = c.gourmet || {};
           // Boutons en grille : 2 par ligne sur téléphone, 4 côte à côte sur grand écran (rien ne dépasse)
+          var au = autresDe(c), total = au.reduce(function (a, x) { return a + Number(x.montant); }, Number(c.montant));
           h += '<div class="ligne" style="flex-wrap:wrap"><span class="txt"><b>' + esc(nomG(g)) + '</b><small>' + esc(c.reference || '') + ' · ' + esc(nomPoint(c.point_id)) + '</small></span>' +
             '<span class="mt">' + prix(c.montant) + '</span>' +
+            (au.length ? '<span style="width:100%;font-size:13px;color:var(--texte-doux);margin-top:2px">Aussi à payer : ' + au.map(function (x) { return esc((x.campagne && x.campagne.nom) || '') + ' ' + prix(x.montant); }).join(', ') +
+              ' → <b style="color:var(--texte)">' + prix(total) + ' en un seul virement</b></span>' : '') +
             '<span style="display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:8px;width:100%;min-width:0;margin-top:4px">' +
-            '<button class="btn" type="button" data-payer="' + c.id + '" data-moyen="virement">Virement reçu</button>' +
+            '<button class="btn" type="button" data-payer="' + c.id + '" data-moyen="virement">Virement reçu' + (au.length ? ' (' + prix(c.montant) + ')' : '') + '</button>' +
+            (au.length ? '<button class="btn" type="button" data-payer-tout="' + c.id + '">Virement unique reçu (' + prix(total) + ')</button>' : '') +
             '<button class="btn clair" type="button" data-relancer="' + c.id + '">Relancer</button>' +
             (g.telephone && window.FJP_WA ? window.FJP_WA.bouton(g.telephone, window.FJP_WA.messages.relance(g, c, campagne), 'Relancer par WhatsApp') : '') + '</span></div>';
         });
@@ -342,6 +355,23 @@
       app.onclick = function (e) {
         var p = e.target.closest('[data-payer]');
         if (p) { p.disabled = true; marquer(Number(p.dataset.payer), true, p.dataset.moyen); return; }
+        var pt = e.target.closest('[data-payer-tout]');
+        if (pt) {
+          var c0 = cmds.filter(function (x) { return x.id === Number(pt.dataset.payerTout); })[0];
+          var au2 = autresDe(c0);
+          pt.disabled = true;
+          var corps = { paye: true, moyen: 'virement', paye_le: new Date().toISOString() };
+          Promise.all(au2.map(function (x) { return api('commandes?id=eq.' + x.id, { method: 'PATCH', body: corps }); })).then(function () {
+            au2.forEach(function (x) { x.paye = true; });
+            return marquer(c0.id, true, 'virement');
+          }).then(function () {
+            toast(esc(nomG(c0.gourmet)) + ' : ' + (au2.length + 1) + ' commandes payées par un seul virement', { libelle: 'Annuler', faire: function () {
+              Promise.all(au2.map(function (x) { return api('commandes?id=eq.' + x.id, { method: 'PATCH', body: { paye: false, moyen: null, paye_le: null } }); }))
+                .then(function () { au2.forEach(function (x) { x.paye = false; }); marquer(c0.id, false); });
+            } });
+          }).catch(function (er) { pt.disabled = false; toast('Erreur : ' + esc(er.message)); });
+          return;
+        }
         var a = e.target.closest('[data-annuler]');
         if (a) { marquer(Number(a.dataset.annuler), false); return; }
         var rl = e.target.closest('[data-relancer]');
