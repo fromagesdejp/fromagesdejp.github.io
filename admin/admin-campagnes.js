@@ -53,6 +53,7 @@
       var camps = rr[0], gourmets = rr[1], fermes = rr[2];
       var tauxReglages = Number((rr[3][0] || {}).taux_transport_kg || 0);
       function euros(n) { return Number(n).toFixed(2).replace('.', ',') + ' €'; }
+      function tauxDe(cx) { return cx && cx.taux_transport_kg != null ? Number(cx.taux_transport_kg) : tauxReglages; }
       function nomFerme(id) { var f = fermes.filter(function (x) { return x.id === id; })[0]; return f ? f.nom : ''; }
       var plusieursFermes = fermes.filter(function (f) { return f.actif; }).length > 1 || camps.some(function (c) { return c.ferme_id !== (camps[0] || {}).ferme_id; });
       var nvFerme = null; // ferme choisie pour la nouvelle campagne
@@ -101,6 +102,8 @@
             '<div class="grille2"><div class="champ"><label for="nv-ouv">Ouverture automatique</label><input id="nv-ouv" type="datetime-local"><small style="display:block;font-size:12px;color:var(--texte-doux);margin-top:4px">Laissez vide pour ouvrir vous-même : aucun mail ne part avant.</small></div>' +
             '<div class="champ"><label for="nv-clo">Fin de commande</label><input id="nv-clo" type="datetime-local"></div></div>' +
             '<div class="champ"><label for="nv-livr">Livraison</label><input id="nv-livr" type="date"></div>' +
+            '<div class="champ"><label for="nv-taux">Frais de livraison (€ par kg)</label><input id="nv-taux" type="text" inputmode="decimal" value="' +
+              esc(String(tauxDe(sources[0])).replace('.', ',')) + '"><small style="display:block;font-size:12px;color:var(--texte-doux);margin-top:4px">Propre à cette campagne (repris de la dernière campagne de cette ferme). Modifiable ensuite tant que la campagne n’est pas terminée.</small></div>' +
             '<button class="bouton" type="button" data-creer-camp>Préparer cette campagne</button></section>';
         }
 
@@ -269,6 +272,8 @@
         if (d.creerCamp !== undefined) {
           var nom = val('nv-nom'), clo = depuisChamp(val('nv-clo'));
           if (!nom || !clo) { toast('Indiquez au moins le nom et la fin de commande.'); return; }
+          var tauxNv = Number(String(val('nv-taux')).replace(',', '.'));
+          if (val('nv-taux') === '' || !isFinite(tauxNv) || tauxNv < 0 || tauxNv > 20) { toast('Frais de livraison incorrects (en euros par kg, ex. 1,20).'); return; }
           var ouv = depuisChamp(val('nv-ouv'));
           var src = camps.filter(function (y) { return y.id === Number(val('nv-source')); })[0];
           var lInv = invites(src ? src.exclus : []);
@@ -280,7 +285,9 @@
           b.disabled = true;
           api('rpc/dupliquer_campagne', { method: 'POST', body: {
             p_source: val('nv-source') ? Number(val('nv-source')) : null, p_ferme_id: Number(val('nv-ferme')) || null, p_nom: nom, p_ouverture: depuisChamp(val('nv-ouv')), p_cloture: clo, p_livraison: val('nv-livr') || null
-          } }).then(function (id) { choisie = id; nouvelleOuverte = false; nvFerme = null; try { localStorage.setItem('fjp_campagne', String(id)); } catch (e2) {} return recharger('Campagne préparée : vérifiez les produits et les prix dans « Produits ».'); })
+          } }).then(function (id) {
+            return api('campagnes?id=eq.' + id, { method: 'PATCH', body: { taux_transport_kg: tauxNv } }).then(function () { return id; });
+          }).then(function (id) { choisie = id; nouvelleOuverte = false; nvFerme = null; try { localStorage.setItem('fjp_campagne', String(id)); } catch (e2) {} return recharger('Campagne préparée : vérifiez les produits et les prix dans « Produits ».'); })
             .catch(function (er) { b.disabled = false; echec(er); });
           return;
         }
