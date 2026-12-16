@@ -212,7 +212,11 @@
       gp.lignes.forEach(function (l) {
         var pese = dc.prete && l.poids_reels && l.poids_reels.length;
         h += '<div class="recap-ligne' + (l.retiree ? ' retiree' : '') + '"><span>' + l.quantite + ' × ' + esc(l.nom) +
-          (pese ? '<small style="display:block;font-size:13px;color:var(--texte-doux)">pesé : ' + esc(l.poids_reels.map(poidsPrecis).join(' + ')) + '</small>' : '') +
+          (dc.prete && l.prix_morceaux && l.prix_morceaux.length > 1
+            ? '<small style="display:block;font-size:13px;color:var(--texte-doux)">' + esc(l.prix_morceaux.map(function (m, i) {
+                return (l.poids_reels && l.poids_reels[i] ? poidsPrecis(l.poids_reels[i]) : 'morceau ' + (i + 1)) + ' : ' + prix(m);
+              }).join(' · ')) + '</small>'
+            : (pese ? '<small style="display:block;font-size:13px;color:var(--texte-doux)">pesé : ' + esc(l.poids_reels.map(poidsPrecis).join(' + ')) + '</small>' : '')) +
           '</span><b>' + prix(dc.prete ? l.prix : l.estime) + '</b></div>';
       });
     });
