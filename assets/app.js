@@ -297,7 +297,7 @@
     var nomFichier = 'Fromages - ' + qui.replace(/[^\p{L}\p{N} ._-]/gu, '').trim() + '.pdf';
     chargerOutilPdf().then(function () {
       return window.html2pdf().set({ margin: 8, image: { type: 'jpeg', quality: 0.92 },
-        html2canvas: { scale: 2, useCORS: true }, jsPDF: { unit: 'mm', format: 'a4' }, pagebreak: { mode: ['css', 'legacy'] } })
+        html2canvas: { scale: 2, useCORS: true, scrollX: 0, scrollY: 0 }, jsPDF: { unit: 'mm', format: 'a4' }, pagebreak: { mode: ['css', 'legacy'] } })
         .from(boite.firstChild).outputPdf('blob');
     }).then(function (blob) {
       if (envoyer) {
@@ -694,7 +694,7 @@
     document.body.appendChild(boite);
     chargerOutilPdf().then(function () {
       return window.html2pdf().set({ margin: 8, image: { type: 'jpeg', quality: 0.9 },
-        html2canvas: { scale: 2, useCORS: true }, jsPDF: { unit: 'mm', format: 'a4' }, pagebreak: { mode: ['css', 'legacy'] } })
+        html2canvas: { scale: 2, useCORS: true, scrollX: 0, scrollY: 0 }, jsPDF: { unit: 'mm', format: 'a4' }, pagebreak: { mode: ['css', 'legacy'] } })
         .from(boite.firstChild).toPdf().get('pdf').then(function (pdf) {
         // Numéro de page en bas de chaque page : 1/3, 2/3, 3/3
         var n = pdf.internal.getNumberOfPages(), L = pdf.internal.pageSize.getWidth(), H = pdf.internal.pageSize.getHeight();
