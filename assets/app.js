@@ -282,7 +282,12 @@
     });
     h += '<div style="display:flex;justify-content:space-between;align-items:center;margin-top:14px;padding:12px 16px;background:#FDF0D5;border-radius:12px;font-size:20px;font-weight:800">' +
       '<span>Total</span><span>' + esc(prix(total)) + '</span></div>' +
-      '<p style="font-size:12px;color:#3D5560;margin-top:12px">' + (dc.prete ? 'Prix au poids réel, livraison comprise.' : 'Prix estimés : le montant exact sera connu à la pesée.') + '</p></div>';
+      '<p style="font-size:12px;color:#3D5560;margin-top:12px">' + (dc.prete ? 'Prix au poids réel, livraison comprise.' : 'Prix estimés : le montant exact sera connu à la pesée.') + '</p>';
+    var g = data && data.gourmet, invite = g ? [g.prenom, g.nom].filter(Boolean).map(function (x) {
+      return String(x).toLowerCase().replace(/(^|[\s-])(\p{L})/gu, function (m, a, b) { return a + b.toUpperCase(); });
+    }).join(' ') : '';
+    if (qui !== 'Moi' && invite) h += '<p style="font-size:17px;font-weight:800;color:#C62828;margin-top:16px">Merci d’envoyer votre virement à ' + esc(invite) + '.</p>';
+    h += '</div>';
     return h;
   }
   function recapPersonne(bouton) {
