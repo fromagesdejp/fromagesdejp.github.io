@@ -587,10 +587,23 @@
       gp.lignes.forEach(function (l) {
         var e = portionsParId[l.portion_id];
         var nom = l.nom || (e ? e.produit.nom + ', ' + e.portion.libelle : 'Produit');
-        h += '<div class="recap-ligne' + (l.retiree ? ' retiree' : '') + '"><span>' + l.quantite + ' × ' + esc(nom) + '</span><b>' + prix(l.quantite * l.prix_unitaire) + '</b></div>';
+        // Après la pesée : chaque morceau avec son poids et son prix livraison comprise
+        var det = '';
+        if (cmd.prete && l.poids_reels && l.poids_reels.length) {
+          det = l.poids_reels.map(function (g, i) {
+            var pu = l.prix_unites && l.prix_unites[i] != null ? prix(l.prix_unites[i]) : '';
+            return (l.quantite > 1 ? 'morceau ' + (i + 1) + ' : ' : 'pesé : ') + (g ? poidsPrecis(g) : '?') + (pu ? ' · ' + pu : '');
+          }).join('<br>');
+        } else if (cmd.prete && l.quantite > 1 && l.prix_unites) {
+          det = l.prix_unites.map(function (pu, i) { return 'pièce ' + (i + 1) + ' : ' + prix(pu); }).join(' · ');
+        }
+        h += '<div class="recap-ligne' + (l.retiree ? ' retiree' : '') + '"><span>' + l.quantite + ' × ' + esc(nom) +
+          (det ? '<small style="display:block;font-size:13px;color:var(--texte-doux)">' + det + '</small>' : '') + '</span>' +
+          '<b>' + prix(cmd.prete && l.prix != null ? l.prix : l.quantite * l.prix_unitaire) + '</b></div>';
       });
     });
-    h += '<div class="recap-total"><span>Montant estimé</span><b>' + prix(cmd.montant) + '</b></div>';
+    h += '<div class="recap-total"><span>' + (cmd.prete ? (cmd.paye ? 'Montant payé' : 'Montant à payer') : 'Montant estimé') + '</span><b>' + prix(cmd.montant) + '</b></div>';
+    if (cmd.prete) h += '<p style="margin:4px 0 0;font-size:13px;color:var(--texte-doux)">Prix au poids réel, livraison comprise.</p>';
     if (pt) h += '<p style="margin-top:10px;font-size:14px;color:var(--texte-doux)">Livraison ' + esc(dateSimple(pt.date_livraison)) + ' · ' + esc([pt.ville, pt.lieu, pt.heure].filter(Boolean).join(', ')) + '</p>';
     if (cmd.commentaire) h += '<p style="font-size:14px;color:var(--texte-doux)">Votre mot : « ' + esc(cmd.commentaire) + ' »</p>';
     h += '</section>';
