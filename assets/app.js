@@ -213,82 +213,10 @@
       '<small style="display:block;font-size:13px;color:var(--texte-doux)">' + (a > 0 ? 'Somme due à Jean-Paul, en dehors des fromages' : 'Somme que Jean-Paul vous doit, déduite') + '</small></span><b>' + (a > 0 ? '+ ' : '− ') + prix(Math.abs(a)) + '</b></div>';
   }
 
-  // ---------- Étiquettes du plateau de fromages (PDF à imprimer) ----------
-  var etiq = {};   // clé -> { ouvert, produits: [{nom, lait, coche}] }
-  var LAITS_ETIQ = { vache: 1, chevre: 1, brebis: 1 };
-  // Nom à imprimer et affinage : « Comté 10/15 mois » → Comté / Affiné 10 à 15 mois ;
-  // « Saint-Nectaire fermier, 4 semaines · entier » → Affiné 4 semaines ; description « Plus de 8 mois d'affinage »
-  function nomEtAffinage(x) {
-    var morceaux = String(x.nom || '').split(', '), nom = morceaux[0].trim(), lib = morceaux.slice(1).join(', '), aff = '';
-    var m = /^(.*\S)\s+(\d+)\s*\/\s*(\d+)\s*mois$/i.exec(nom);
-    if (m) { nom = m[1]; aff = 'Affiné ' + m[2] + ' à ' + m[3] + ' mois'; }
-    var m2 = /^(\d+(?:[,.]\d+)?\s*(?:semaines?|mois|ans?))\b/i.exec(lib);
-    if (!aff && m2) aff = 'Affiné ' + m2[1];
-    if (!aff && x.description) {
-      var phr = String(x.description).split(/[.!\n]/).filter(function (p) { return /affin/i.test(p) && /\d/.test(p); })[0];
-      if (phr) aff = phr.trim();
-    }
-    return { nom: nom, affinage: aff };
-  }
-  function produitsEtiq(lignes) {
-    var vus = {}, l = [];
-    (lignes || []).forEach(function (x) {
-      if (x.retiree) return;
-      var na = nomEtAffinage(x);
-      if (!na.nom || vus[na.nom]) return;
-      vus[na.nom] = 1;
-      // Fromages cochés d'office ; charcuterie et plats décochés
-      l.push({ nom: na.nom, affinage: na.affinage, lait: x.lait, coche: !!LAITS_ETIQ[x.lait] });
-    });
-    return l;
-  }
+  // ---------- Étiquettes du plateau de fromages (assets/etiquettes.js) ----------
   function carteEtiquettes(cle, lignes) {
-    var e = etiq[cle];
-    if (!e) e = etiq[cle] = { ouvert: false, produits: produitsEtiq(lignes) };
-    if (!e.produits.length) return '';
-    var h = '<section class="carte etiq"><button type="button" class="etiq-titre" data-etiq-ouvrir="' + esc(cle) + '" aria-expanded="' + e.ouvert + '">' +
-      '<span>Étiquettes pour le plateau de fromages</span><span aria-hidden="true">' + (e.ouvert ? '−' : '+') + '</span></button>';
-    if (e.ouvert) {
-      h += '<p class="pt-aide">Choisissez les produits, puis téléchargez la feuille A4 à imprimer (à 100 %). Chaque fromage a deux étiquettes identiques : découpez-les sur les tirets et collez-les dos à dos sur un pic, une devant, une derrière.</p><div class="etiq-liste">';
-      e.produits.forEach(function (x, i) {
-        h += '<label class="etiq-choix"><input type="checkbox" data-etiq-cle="' + esc(cle) + '" data-etiq-i="' + i + '"' + (x.coche ? ' checked' : '') + '>' +
-          (PICTOS[x.lait] ? '<img src="images/lait-' + PICTOS[x.lait] + '.png" alt="" width="26" height="26">' : '') + '<span>' + esc(x.nom) + (x.affinage ? '<small>' + esc(x.affinage) + '</small>' : '') + '</span></label>';
-      });
-      var n = e.produits.filter(function (x) { return x.coche; }).length;
-      h += '</div><button type="button" class="bouton" data-etiq-pdf="' + esc(cle) + '"' + (n ? '' : ' disabled') + '>Télécharger ' + n + ' étiquette' + (n > 1 ? 's' : '') + ' (PDF)</button>';
-    }
-    return h + '</section>';
-  }
-  function faceEtiq(x) {
-    var img = PICTOS[x.lait] ? '<img src="images/lait-' + PICTOS[x.lait] + '.png" alt="" style="width:30px;height:30px;border-radius:8px">' : '';
-    return '<div style="display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;padding:8px 10px;text-align:center">' + img +
-      '<div style="font-family:Georgia,\'Times New Roman\',serif;font-weight:700;font-size:16px;line-height:1.12;color:#2B2118">' + esc(x.nom) + '</div>' +
-      (x.affinage ? '<div style="font-family:Georgia,serif;font-style:italic;font-size:13px;color:#5C4A38">' + esc(x.affinage) + '</div>' : '') + '</div>';
-  }
-  function telechargerEtiquettes(bouton) {
-    var e = etiq[bouton.dataset.etiqPdf]; if (!e) return;
-    var choisis = e.produits.filter(function (x) { return x.coche; }); if (!choisis.length) return;
-    // Deux étiquettes identiques par fromage (devant / derrière), séparées par un espace blanc, coins arrondis
-    var h = '<div style="width:718px;background:#fff;display:grid;grid-template-columns:repeat(2,332px);column-gap:26px;row-gap:22px;justify-content:center;padding-top:4px">';
-    choisis.forEach(function (x) {
-      // Pointillé de découpe autour de la paire devant / derrière ; chaque étiquette a un fin contour plein
-      var et = '<div style="display:flex;align-items:center;justify-content:center;width:156px;height:112px;box-sizing:border-box;border:1px solid #D9CFBF;border-radius:12px;background:#FFFDF7">' + faceEtiq(x) + '</div>';
-      h += '<div style="display:flex;gap:10px;padding:6px;border:1.5px dashed #8E9A9E;border-radius:18px;width:332px;box-sizing:border-box">' + et + et + '</div>';
-    });
-    h += '</div>';
-    var libelle = bouton.textContent;
-    bouton.disabled = true; bouton.textContent = 'Préparation…';
-    var boite = document.createElement('div');
-    boite.style.cssText = 'position:fixed;left:-10000px;top:0';
-    boite.innerHTML = h;
-    document.body.appendChild(boite);
-    chargerOutilPdf().then(function () {
-      return window.html2pdf().set({ margin: [12, 10, 12, 10], image: { type: 'jpeg', quality: 0.95 },
-        html2canvas: { scale: 2, useCORS: true, scrollX: 0, scrollY: 0 }, jsPDF: { unit: 'mm', format: 'a4' }, pagebreak: { mode: ['avoid-all'] } })
-        .from(boite.firstChild).outputPdf('blob');
-    }).then(function (blob) { telechargerBlob(blob, 'Etiquettes plateau de fromages.pdf'); })
-      .catch(function () { window.alert('Les étiquettes n’ont pas pu être préparées. Vérifiez votre connexion Internet et réessayez.'); })
-      .then(function () { boite.remove(); bouton.disabled = false; bouton.textContent = libelle; });
+    if (!window.FJP_ETIQ) return '';
+    return window.FJP_ETIQ.carte(cle, window.FJP_ETIQ.produitsDepuis(lignes), { vedette: true });
   }
 
   // ---------- Liens d'invités ----------
@@ -550,8 +478,8 @@
         esc([dc.point.ville, dc.point.lieu, dc.point.heure].filter(Boolean).join(', ')) + '</p>';
     }
     h += '</section>';
-    if (dc.partage) h += cartePartage(dc);
     h += carteEtiquettes('d' + dc.reference, dc.lignes);
+    if (dc.partage) h += cartePartage(dc);
     if (dc.prete) {
       var r = (data && data.reglages) || {};
       h += '<section class="carte virement"><h2>' + (dc.paye ? 'Paiement reçu, merci !' : 'Pour payer par virement') + '</h2>';
@@ -791,6 +719,7 @@
     if (cmd.commentaire) h += '<p style="font-size:14px;color:var(--texte-doux)">Votre mot : « ' + esc(cmd.commentaire) + ' »</p>';
     h += '</section>';
     // Partage entre plusieurs personnes : toujours visible sous la commande, même payée
+    h += carteEtiquettes('c' + (cmd.reference || 'invite'), cmd.lignes);
     var dcP = dernieres.filter(function (x) { return x.reference === cmd.reference; })[0];
     dcCourante = null;
     if (dcP && dcP.partage && !(dcP.prete && !dcP.paye)) h += cartePartage(dcP);
@@ -800,7 +729,6 @@
       h += cartePartage(dcCourante);
     }
     h += carteInvites();
-    h += carteEtiquettes('c' + (cmd.reference || 'invite'), cmd.lignes);
 
     h += '<section class="carte virement"><h2>' + (cmd.paye ? 'Paiement reçu, merci !' : 'Rien à payer pour l’instant') + '</h2>';
     if (!cmd.paye) {
@@ -942,16 +870,6 @@
     if (p) p.classList.toggle('ouverte');
   });
 
-  // Étiquettes : produits cochés / décochés
-  app.addEventListener('change', function (e) {
-    var cb = e.target.closest && e.target.closest('input[data-etiq-cle]'); if (!cb) return;
-    var en = etiq[cb.dataset.etiqCle]; if (!en) return;
-    en.produits[Number(cb.dataset.etiqI)].coche = cb.checked;
-    var n = en.produits.filter(function (x) { return x.coche; }).length;
-    var b = app.querySelector('[data-etiq-pdf="' + cb.dataset.etiqCle + '"]');
-    if (b) { b.disabled = !n; b.textContent = 'Télécharger ' + n + ' étiquette' + (n > 1 ? 's' : '') + ' (PDF)'; }
-  });
-
   // Partage : choix de la personne pour un morceau
   app.addEventListener('change', function (e) {
     var sel = e.target.closest && e.target.closest('select[data-pt-ligne]'); if (!sel) return;
@@ -998,13 +916,6 @@
     }
     if (t.dataset.pdf !== undefined) { telechargerPdf(t); return; }
     if (t.dataset.ptPdf) { recapPersonne(t); return; }
-    if (t.dataset.etiqPdf) { telechargerEtiquettes(t); return; }
-    if (t.dataset.etiqOuvrir) {
-      var eo = etiq[t.dataset.etiqOuvrir]; if (!eo) return;
-      eo.ouvert = !eo.ouvert;
-      redessinerPartage();
-      return;
-    }
     if (t.id === 'valider') { valider(); return; }
     if (t.id === 'modifier') { vue = 'bon'; alerte = null; afficher(); window.scrollTo(0, 0); return; }
     if (t.dataset.ptAjouter) {

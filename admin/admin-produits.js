@@ -144,10 +144,25 @@
         var l = fermesPdf();
         return l.length === 1 ? 'Liste Produits — ' + l[0].nom + ' (PDF)' : 'Tous les produits (PDF)';
       }
+      // Étiquettes du plateau de fromages : tous les produits actifs (ceux de la campagne en premier), décochés d'office
+      function carteEtiquettesProduits() {
+        if (!window.FJP_ETIQ) return '';
+        var actifs = produits.filter(function (p) { return p.actif !== false; });
+        actifs.sort(function (a, b) { return (offreDe[b.id] ? 1 : 0) - (offreDe[a.id] ? 1 : 0) || (a.ordre || 0) - (b.ordre || 0); });
+        var lignes = actifs.map(function (p) {
+          var o = offreDe[p.id], po = o && o.portions && o.portions.slice().sort(function (x, y) { return (x.ordre || 0) - (y.ordre || 0); })[0];
+          return { nom: p.nom + (po ? ', ' + po.libelle : ''), lait: p.lait, description: p.description };
+        });
+        return window.FJP_ETIQ.carte('admin-produits', window.FJP_ETIQ.produitsDepuis(lignes, false), {
+          base: '../', cocherTout: true, vedette: true,
+          aide: 'Cochez les fromages du catalogue pour lesquels imprimer des étiquettes, ajoutez au besoin des étiquettes sur mesure, puis téléchargez la feuille A4.'
+        });
+      }
       function dessiner() {
         var h = (cid ? '<div style="margin:16px 16px 0"><button class="bouton" type="button" data-pdf style="width:100%;font-size:18px;padding:16px;display:flex;align-items:center;justify-content:center;gap:10px">' +
             '<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6"/><path d="M12 12v6M9 15l3 3 3-3"/></svg>' +
             esc(titrePdf()) + '</button></div>' : '') +
+          carteEtiquettesProduits() +
           '<section class="carte"><h1 style="font-size:22px">Produits et prix</h1>' +
           (campagne ? '<p style="margin:0;color:var(--texte-doux);font-size:14px">Prix de la campagne « ' + esc(campagne.nom) + ' »' + (fermes.length > 1 ? ' (' + esc(nomFerme(fermeCamp)) + ')' : '') + '. Un changement de prix met aussi à jour les commandes déjà passées de la campagne (sauf celles déjà validées à la pesée ou payées).</p>'
                     : '<p style="margin:0">Aucune campagne en cours : vous pouvez modifier les fiches des produits, les prix se règlent dans une campagne.</p>') +
