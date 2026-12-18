@@ -261,7 +261,7 @@
   // Lien d'invité, commande close : récapitulatif et facture
   function afficherFermeeInvite() {
     var d = data, v = d.invite || {}, h = '';
-    (d.recap || []).forEach(function (r) {
+    (d.recap || []).forEach(function (r, ri) {
       h += '<section class="carte"><h1 style="font-size:20px">Mes fromages « ' + esc(r.campagne) + ' »</h1>' +
         '<p style="margin:-4px 0 10px;color:var(--texte-doux)">Avec la commande de ' + esc(v.hote) + '</p>';
       if (!r.prete) h += '<div class="bandeau info" style="margin:0 0 12px">Jean-Paul pèse les fromages à la coupe. Vous recevrez par mail le montant exact à régler à ' + esc(v.hote) + '.</div>';
@@ -275,6 +275,7 @@
       if (r.prete) h += '<p style="margin:4px 0 0;font-size:13px;color:var(--texte-doux)">Prix au poids réel, livraison comprise.</p>';
       if (r.point) h += '<p style="margin-top:10px;font-size:14px;color:var(--texte-doux)">Livraison ' + esc(dateSimple(r.point.date_livraison)) + ' · ' + esc([r.point.ville, r.point.lieu, r.point.heure].filter(Boolean).join(', ')) + ' (récupéré par ' + esc(v.hote) + ')</p>';
       h += '</section>';
+      h += carteEtiquettes('i' + ri, r.lignes);
       if (r.prete) {
         var lib = 'Fromages ' + v.nom;
         h += '<section class="carte virement"><h2 style="color:#B71C1C">Merci d’envoyer votre virement de ' + esc(prix(r.montant)) + ' à ' + esc(v.hote) + '</h2>' +
