@@ -607,6 +607,9 @@
     if (pt) h += '<p style="margin-top:10px;font-size:14px;color:var(--texte-doux)">Livraison ' + esc(dateSimple(pt.date_livraison)) + ' · ' + esc([pt.ville, pt.lieu, pt.heure].filter(Boolean).join(', ')) + '</p>';
     if (cmd.commentaire) h += '<p style="font-size:14px;color:var(--texte-doux)">Votre mot : « ' + esc(cmd.commentaire) + ' »</p>';
     h += '</section>';
+    // Partage entre plusieurs personnes : toujours visible sous la commande, même payée
+    var dcP = dernieres.filter(function (x) { return x.reference === cmd.reference; })[0];
+    if (dcP && dcP.partage && !(dcP.prete && !dcP.paye)) h += cartePartage(dcP);
 
     h += '<section class="carte virement"><h2>' + (cmd.paye ? 'Paiement reçu, merci !' : 'Rien à payer pour l’instant') + '</h2>';
     if (!cmd.paye) {
