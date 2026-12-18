@@ -94,3 +94,4 @@ button:focus-visible, a:focus-visible { outline: 3px solid var(--fromage); outli
 .pt-invite { grid-column: 1 / -1; font-size: 13px; color: var(--canard, #0B6E78); font-weight: 700; }
 .petit-bouton.discret { background: transparent; color: var(--rouge, #B3261E); border-color: transparent; text-decoration: underline; }
 .inv-iban label input { flex: none; width: 100%; box-sizing: border-box; }
+.recap-ligne.ajust b, .recap-ligne.ajust > span { color: #8A5A00; }

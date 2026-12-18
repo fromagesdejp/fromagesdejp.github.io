@@ -205,6 +205,14 @@
     app.innerHTML = h;
   }
 
+  // Solde hors appli noté par Jean-Paul (ajout ou déduction sur la facture)
+  function ligneAjustement(x) {
+    var a = Number(x && x.ajustement) || 0;
+    if (!a) return '';
+    return '<div class="recap-ligne ajust"><span>' + (a > 0 ? 'Ajout' : 'Déduction') + (x.ajustement_motif ? ' : ' + esc(x.ajustement_motif) : '') +
+      '<small style="display:block;font-size:13px;color:var(--texte-doux)">' + (a > 0 ? 'Somme due à Jean-Paul, en dehors des fromages' : 'Somme que Jean-Paul vous doit, déduite') + '</small></span><b>' + (a > 0 ? '+ ' : '− ') + prix(Math.abs(a)) + '</b></div>';
+  }
+
   // ---------- Liens d'invités ----------
   // Noms des invités du gourmet (leurs articles sont sur sa commande, à leur nom)
   function nomsInvites() { return ((data && data.invites) || []).map(function (x) { return x.nom; }); }
@@ -457,6 +465,7 @@
           '</span><b>' + prix(dc.prete ? l.prix : l.estime) + '</b></div>';
       });
     });
+    h += ligneAjustement(dc);
     h += '<div class="recap-total"><span>' + (dc.prete ? (dc.paye ? 'Montant payé' : 'Montant à payer') : 'Montant estimé') + '</span><b>' + prix(dc.montant) + '</b></div>';
     if (dc.point) {
       h += '<p style="margin-top:10px;font-size:14px;color:var(--texte-doux)">Livraison ' + esc(dateSimple(dc.point.date_livraison)) + ' · ' +
@@ -692,6 +701,7 @@
           '<b>' + prix(cmd.prete && l.prix != null ? l.prix : l.quantite * l.prix_unitaire) + '</b></div>';
       });
     });
+    if (!INV) h += ligneAjustement(cmd);
     h += '<div class="recap-total"><span>' + (cmd.prete ? (cmd.paye ? 'Montant payé' : 'Montant à payer') : 'Montant estimé') + '</span><b>' + prix(cmd.montant) + '</b></div>';
     if (cmd.prete) h += '<p style="margin:4px 0 0;font-size:13px;color:var(--texte-doux)">Prix au poids réel, livraison comprise.</p>';
     if (pt) h += '<p style="margin-top:10px;font-size:14px;color:var(--texte-doux)">Livraison ' + esc(dateSimple(pt.date_livraison)) + ' · ' + esc([pt.ville, pt.lieu, pt.heure].filter(Boolean).join(', ')) + '</p>';

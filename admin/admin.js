@@ -186,7 +186,7 @@
   }
 
   function chargerCommandes() {
-    return api('commandes?select=id,numero,reference,montant,paye,moyen,paye_le,montant_recu,recupere,commentaire,point_id,prete_le,created_at,updated_at,gourmet_id,' +
+    return api('commandes?select=id,numero,reference,montant,ajustement,ajustement_motif,paye,moyen,paye_le,montant_recu,recupere,commentaire,point_id,prete_le,created_at,updated_at,gourmet_id,' +
       'gourmet:gourmets(prenom,nom,email,telephone),' +
       'lignes(quantite,prix_unitaire,retiree,poids_reels,prix_final,portion:portions(libelle,ordre,offre:offres(ordre,produit:produits(nom))))' +
       '&campagne_id=eq.' + campagne.id + '&statut=eq.validee&order=created_at.desc');
@@ -319,7 +319,9 @@
           var g = c.gourmet || {};
           // Boutons en grille : 2 par ligne sur téléphone, 4 côte à côte sur grand écran (rien ne dépasse)
           var au = autresDe(c), total = au.reduce(function (a, x) { return a + Number(x.montant); }, Number(c.montant));
-          h += '<div class="ligne" style="flex-wrap:wrap"><span class="txt"><b>' + esc(nomG(g)) + '</b><small>' + esc(c.reference || '') + ' · ' + esc(nomPoint(c.point_id)) + '</small></span>' +
+          var aj = Number(c.ajustement) || 0;
+          h += '<div class="ligne" style="flex-wrap:wrap"><span class="txt"><b>' + esc(nomG(g)) + '</b><small>' + esc(c.reference || '') + ' · ' + esc(nomPoint(c.point_id)) +
+            (aj ? '<br><span style="color:#8A5A00">dont ' + (aj > 0 ? 'ajout ' : 'déduction ') + esc(prix(Math.abs(aj))) + (c.ajustement_motif ? ' (' + esc(c.ajustement_motif) + ')' : '') + '</span>' : '') + '</small></span>' +
             '<span class="mt">' + prix(c.montant) + '</span>' +
             (au.length ? '<span style="width:100%;font-size:13px;color:var(--texte-doux);margin-top:2px">Aussi à payer : ' + au.map(function (x) { return esc((x.campagne && x.campagne.nom) || '') + ' ' + prix(x.montant); }).join(', ') +
               ' → <b style="color:var(--texte)">' + prix(total) + ' en un seul virement</b></span>' : '') +
@@ -389,8 +391,8 @@
   // ---------- Gourmets ----------
   function vueGourmets() {
     return Promise.all([
-      api('gourmets?select=id,numero,prenom,nom,email,email2,telephone,ville_habituelle,actif,jeton,jeton_cree_le,created_at&order=actif.desc,nom,prenom'),
-      api('commandes?select=id,gourmet_id,campagne_id,montant,paye,prete_le,created_at&statut=eq.validee'),
+      api('gourmets?select=id,numero,prenom,nom,email,email2,telephone,ville_habituelle,actif,jeton,jeton_cree_le,created_at,solde,solde_motif&order=actif.desc,nom,prenom'),
+      api('commandes?select=id,gourmet_id,campagne_id,montant,paye,prete_le,created_at,reference,ajustement,ajustement_motif&statut=eq.validee'),
       api('campagnes?select=id,nom,cloture,statut,exclus,ferme:fermes(nom)&order=cloture.desc'),
       // Réglage de l'alerte « gourmet inactif » (absent tant que la base n'est pas mise à jour)
       api('reglages?select=alerte_mois,alerte_campagnes&id=eq.1').then(function (r) { return r[0] || {}; }, function () { return null; })
@@ -478,6 +480,41 @@
       var recherche = '';     // texte tapé dans « Chercher un gourmet »
       var ajoutOuvert = false;
       var edition = null;     // id du gourmet en cours de modification
+      var soldeOuvert = null; // id du gourmet dont on règle le solde hors appli
+      // Commande pesée et pas encore payée : le solde hors appli s'y ajoute tout de suite
+      function factureOuverte(g) {
+        var l = cmdsG.filter(function (c) { var ca = campDe[c.campagne_id]; return c.gourmet_id === g.id && c.prete_le && !c.paye && ca && ca.statut !== 'terminee'; });
+        l.sort(function (a, b) { return a.prete_le < b.prete_le ? 1 : -1; });
+        return l[0] || null;
+      }
+      function texteSolde(g) {
+        var f = factureOuverte(g), a = f ? Number(f.ajustement) || 0 : Number(g.solde) || 0;
+        if (!a) return '';
+        return (a > 0 ? 'Il vous doit ' : 'Vous lui devez ') + prix(Math.abs(a)) + (f ? ' (sur ' + (f.reference || 'sa facture') + ')' : ' (prochaine facture)');
+      }
+      function formSolde(g) {
+        var f = factureOuverte(g), a = f ? Number(f.ajustement) || 0 : Number(g.solde) || 0, motif = f ? f.ajustement_motif : g.solde_motif;
+        return '<form class="detail" id="form-solde" data-g="' + g.id + '"><p style="margin:0 0 8px"><b>Solde hors appli de ' + esc(g.prenom) + '</b><br><small>' +
+          (f ? 'Il sera ajouté tout de suite à sa facture ' + esc(f.reference || '') + ' (pesée, pas encore payée). Pensez à « Relancer » dans Paiements pour lui renvoyer le nouveau montant.'
+             : 'Il sera ajouté à sa prochaine facture, quand vous validerez la pesée de sa prochaine commande.') + '</small></p>' +
+          '<div class="grille2"><div class="champ"><label for="s-sens">Sens</label><select id="s-sens">' +
+          '<option value="1"' + (a >= 0 ? ' selected' : '') + '>Il me doit (ajouté à sa facture)</option>' +
+          '<option value="-1"' + (a < 0 ? ' selected' : '') + '>Je lui dois (déduit de sa facture)</option></select></div>' +
+          '<div class="champ"><label for="s-montant">Montant (€)</label><input id="s-montant" type="text" inputmode="decimal" value="' + (a ? String(Math.abs(a).toFixed(2)).replace('.', ',') : '') + '" placeholder="Ex. 12,50"></div></div>' +
+          '<div class="champ"><label for="s-motif">Motif (affiché sur sa facture)</label><input id="s-motif" maxlength="120" value="' + esc(motif || '') + '" placeholder="Ex. reste de la commande d’octobre"></div>' +
+          '<span style="display:flex;gap:6px;flex-wrap:wrap"><button class="btn" type="submit">Enregistrer</button>' +
+          (a ? '<button class="btn clair rouge" type="button" id="solde-effacer">Effacer le solde</button>' : '') +
+          '<button class="btn clair" type="button" id="solde-fermer">Fermer</button></span></form>';
+      }
+      function enregistrerSolde(g, montant, motif) {
+        return api('rpc/regler_solde', { method: 'POST', body: { p_gourmet_id: g.id, p_montant: montant, p_motif: motif } }).then(function (r) {
+          var f = factureOuverte(g);
+          if (r.sur === 'commande' && f) { f.ajustement = montant; f.ajustement_motif = montant ? motif : null; if (r.montant != null) f.montant = r.montant; g.solde = 0; g.solde_motif = null; }
+          else { g.solde = montant; g.solde_motif = montant ? motif : null; }
+          soldeOuvert = null; dessiner();
+          toast(!montant ? 'Solde de ' + esc(nomG(g)) + ' effacé' : r.sur === 'commande' ? 'Ajouté à la facture ' + esc(r.reference || '') + ' : ' + esc(prix(r.montant)) + ' à payer' : 'Noté : il sera ajouté à sa prochaine facture');
+        }).catch(function (err) { toast('Erreur : ' + esc(err.message)); });
+      }
       function dessiner() {
         // Le formulaire d'ajout reste replié : la liste des gourmets (souvent longue) passe devant
         var h = '<details class="carte ajout-g" id="ajout-zone"' + (ajoutOuvert ? ' open' : '') + '><summary>+ Ajouter un gourmet</summary><form id="ajout">' +
@@ -508,7 +545,8 @@
           var et = etatCampagne(g), ina = inactivite(g);
           h += '<div><div class="ligne g-ligne"' + (g.actif ? '' : ' style="opacity:.55"') + '><span class="txt"><b>' + esc(nomG(g)) + (g.actif ? '' : ' (inactif)') + '</b>' +
             ((et && et.html) || ina.alerte ? '<span class="g-etats">' + (et ? et.html : '') + (ina.alerte ? '<span class="g-etat alerte">⚠️ ' + esc(ina.alerte) + '</span>' : '') + '</span>' : '') +
-            '<small>' + esc([g.email, g.email2, g.ville_habituelle].filter(Boolean).join(' · ')) + '<br>' + (g.jeton_cree_le ? 'Lien créé le ' + esc(dateCourte(g.jeton_cree_le)) : 'Pas encore de lien') + '</small></span>' +
+            '<small>' + esc([g.email, g.email2, g.ville_habituelle].filter(Boolean).join(' · ')) + '<br>' + (g.jeton_cree_le ? 'Lien créé le ' + esc(dateCourte(g.jeton_cree_le)) : 'Pas encore de lien') +
+            (texteSolde(g) ? '<br><b style="color:#8A5A00">Solde hors appli : ' + esc(texteSolde(g)) + '</b>' : '') + '</small></span>' +
             '<span class="g-actions">' +
             (g.actif ? '<button class="btn petit" type="button" data-bon="' + g.id + '">' + (et && et.cle === 'oui' ? 'Sa commande' : 'Commander') + '</button>' : '') +
             '<button class="btn clair petit g-plus" type="button" data-menu="' + g.id + '" aria-expanded="' + ouvert + '" aria-label="Autres actions pour ' + esc(nomG(g)) + '">' + (ouvert ? '×' : '⋯') + '</button></span></div>';
@@ -520,9 +558,11 @@
                 '<button type="button" data-lien="' + g.id + '">' + (g.jeton_cree_le ? 'Nouveau lien' : 'Créer le lien') + '</button>' : '') +
               '<button type="button" data-histo="' + g.id + '">' + (histo === g.id ? 'Fermer l’historique' : 'Historique') + '</button>' +
               '<button type="button" data-modifier="' + g.id + '">Modifier</button>' +
+              '<button type="button" data-solde="' + g.id + '">Solde hors appli</button>' +
               '<button type="button" class="' + (g.actif ? 'rouge' : '') + '" data-actif="' + g.id + '">' + (g.actif ? 'Désactiver' : 'Réactiver') + '</button></div>';
           }
           if (histo === g.id) h += historique(g);
+          if (soldeOuvert === g.id) h += formSolde(g);
           if (edition === g.id) {
             h += '<form class="detail" id="form-modif">' +
               '<div class="grille2"><div class="champ"><label for="m-prenom">Prénom</label><input id="m-prenom" required value="' + esc(g.prenom) + '"></div>' +
@@ -568,6 +608,16 @@
             b.disabled = false;
             toast(/duplicate|unique/i.test(err.message) ? 'Cette adresse e-mail est déjà enregistrée.' : 'Erreur : ' + esc(err.message));
           });
+        };
+        var fsol = document.getElementById('form-solde');
+        if (fsol) fsol.onsubmit = function (e) {
+          e.preventDefault();
+          var gS = gs.filter(function (x) { return x.id === fsol.dataset.g; })[0];
+          var v = Number(String(document.getElementById('s-montant').value).replace(/\s/g, '').replace(',', '.'));
+          if (!isFinite(v) || v < 0) { toast('Montant incorrect'); return; }
+          var signe = Number(document.getElementById('s-sens').value);
+          fsol.querySelector('button[type="submit"]').disabled = true;
+          enregistrerSolde(gS, Math.round(v * 100) / 100 * signe, document.getElementById('s-motif').value.trim());
         };
         var fm = document.getElementById('form-modif');
         if (fm) {
@@ -652,6 +702,14 @@
         }
         var me = e.target.closest('[data-menu]');
         if (me) { menuOuvert = menuOuvert === me.dataset.menu ? null : me.dataset.menu; dessiner(); return; }
+        var so = e.target.closest('[data-solde]');
+        if (so) { soldeOuvert = soldeOuvert === so.dataset.solde ? null : so.dataset.solde; menuOuvert = null; dessiner(); var fs0 = document.getElementById('s-montant'); if (fs0) fs0.focus(); return; }
+        if (e.target.id === 'solde-fermer') { soldeOuvert = null; dessiner(); return; }
+        if (e.target.id === 'solde-effacer') {
+          var gx = gs.filter(function (x) { return x.id === soldeOuvert; })[0];
+          if (gx && window.confirm('Effacer le solde hors appli de ' + nomG(gx) + ' ?')) { e.target.disabled = true; enregistrerSolde(gx, 0, null); }
+          return;
+        }
         var mo = e.target.closest('[data-modifier]');
         if (mo) { edition = edition === mo.dataset.modifier ? null : mo.dataset.modifier; dernierLien = null; dessiner(); return; }
         if (e.target.id === 'annuler-modif') { edition = null; dessiner(); return; }
