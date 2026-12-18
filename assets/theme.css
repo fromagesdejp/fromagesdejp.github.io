@@ -95,3 +95,12 @@ button:focus-visible, a:focus-visible { outline: 3px solid var(--fromage); outli
 .petit-bouton.discret { background: transparent; color: var(--rouge, #B3261E); border-color: transparent; text-decoration: underline; }
 .inv-iban label input { flex: none; width: 100%; box-sizing: border-box; }
 .recap-ligne.ajust b, .recap-ligne.ajust > span { color: #8A5A00; }
+/* Étiquettes du plateau de fromages */
+.etiq { padding-top: 6px; padding-bottom: 6px; }
+.etiq-titre { width: 100%; display: flex; justify-content: space-between; align-items: center; gap: 12px; min-height: 48px; background: none; border: 0; padding: 4px 0; font: inherit; font-size: 17px; font-weight: 800; color: var(--canard, #0B6E78); cursor: pointer; text-align: left; }
+.etiq-titre span:last-child { font-size: 24px; }
+.etiq-liste { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 6px 14px; margin: 8px 0 14px; }
+.etiq-choix { display: flex; align-items: center; gap: 10px; min-height: 44px; cursor: pointer; }
+.etiq-choix input { width: 22px; height: 22px; flex: none; margin: 0; }
+.etiq-choix img { border-radius: 7px; flex: none; }
+.etiq-choix small { display: block; font-size: 13px; color: var(--texte-doux); }
