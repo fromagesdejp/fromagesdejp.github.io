@@ -210,11 +210,11 @@
         }
         h += '<section class="carte"><h2 style="margin:0 0 6px;font-size:18px">Gourmets invités</h2>' +
           '<p style="margin:0 0 10px;font-size:14px;color:var(--texte-doux)">Ils reçoivent le mail d’ouverture et les rappels, et voient cette campagne sur leur bon (les autres ne la voient pas) : <b style="color:var(--texte)">' + nbInvites + ' gourmet' + (nbInvites > 1 ? 's' : '') + ' sur ' + gourmets.length + '</b>.</p>' +
-          '<label style="display:flex;gap:10px;align-items:center;font-weight:700;font-size:16px;padding:8px 0;cursor:pointer"><input type="checkbox" id="dest-tous" style="width:22px;height:22px"' + (tous ? ' checked' : '') + '> Inviter tout le monde</label>' +
+          '<label style="display:flex;gap:10px;align-items:center;font-weight:700;font-size:16px;padding:8px 0;cursor:pointer"><input type="checkbox" id="dest-tous" style="width:22px;height:22px;flex:none;margin:0"' + (tous ? ' checked' : '') + '> Inviter tout le monde</label>' +
           '<details id="dest-choix"' + (choixOuvert || !tous ? ' open' : '') + '><summary style="cursor:pointer;color:var(--canard);font-weight:700;padding:6px 0">Choisir les gourmets (décocher ceux qui ne sont pas invités)</summary>' +
           '<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:2px 12px;margin-top:6px">' +
           gourmets.map(function (g) {
-            return '<label style="display:flex;gap:8px;align-items:center;padding:6px 0;cursor:pointer"><input type="checkbox" data-dest="' + g.id + '" style="width:20px;height:20px"' + (exclus.indexOf(g.id) < 0 ? ' checked' : '') + '> ' + esc(g.prenom + ' ' + String(g.nom || '').toUpperCase()) + '</label>';
+            return '<label style="display:flex;gap:8px;align-items:center;padding:6px 0;cursor:pointer"><input type="checkbox" data-dest="' + g.id + '" style="width:20px;height:20px;flex:none;margin:0"' + (exclus.indexOf(g.id) < 0 ? ' checked' : '') + '> ' + esc(g.prenom + ' ' + String(g.nom || '').toUpperCase()) + '</label>';
           }).join('') + '</div></details></section>';
 
         // Statut
