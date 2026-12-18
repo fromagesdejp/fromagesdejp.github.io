@@ -271,8 +271,9 @@
     // Deux étiquettes identiques par fromage (devant / derrière), séparées par un espace blanc, coins arrondis
     var h = '<div style="width:718px;background:#fff;display:grid;grid-template-columns:repeat(2,332px);column-gap:26px;row-gap:22px;justify-content:center;padding-top:4px">';
     choisis.forEach(function (x) {
-      var et = '<div style="display:flex;align-items:center;justify-content:center;width:160px;height:116px;box-sizing:border-box;border:1.5px dashed #8E9A9E;border-radius:14px;background:#FFFDF7">' + faceEtiq(x) + '</div>';
-      h += '<div style="display:flex;gap:12px">' + et + et + '</div>';
+      // Pointillé de découpe autour de la paire devant / derrière ; chaque étiquette a un fin contour plein
+      var et = '<div style="display:flex;align-items:center;justify-content:center;width:156px;height:112px;box-sizing:border-box;border:1px solid #D9CFBF;border-radius:12px;background:#FFFDF7">' + faceEtiq(x) + '</div>';
+      h += '<div style="display:flex;gap:10px;padding:6px;border:1.5px dashed #8E9A9E;border-radius:18px;width:332px;box-sizing:border-box">' + et + et + '</div>';
     });
     h += '</div>';
     var libelle = bouton.textContent;
