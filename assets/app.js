@@ -517,6 +517,10 @@
   // Bon ouvert par l'admin après la clôture : il commande ou modifie à la place du gourmet
   function bandeauAdmin() {
     var c = data && data.campagne;
+    // Bon ouvert dans l'appli de JP : on rappelle toujours à qui est la commande
+    if (c && !c.close && !INV && document.documentElement.classList.contains('dans-appli') && data.gourmet) {
+      return '<div class="bandeau info" role="note">Commande de <b>' + esc(data.gourmet.prenom + ' ' + (data.gourmet.nom || '')) + '</b></div>';
+    }
     if (!c || !c.close) return '';
     return '<div class="bandeau attention" role="note"><b>Campagne clôturée.</b> Les gourmets ne peuvent plus commander : vous seul (admin) pouvez encore ajouter, modifier ou annuler cette commande.' +
       (data.gourmet ? ' Commande de <b>' + esc(data.gourmet.prenom + ' ' + (data.gourmet.nom || '')) + '</b>.' : '') + '</div>';
