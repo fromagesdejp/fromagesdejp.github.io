@@ -146,7 +146,16 @@
       }
       // Étiquettes du plateau de fromages : tous les produits actifs (ceux de la campagne en premier), décochés d'office
       function carteEtiquettesProduits() {
-        if (!window.FJP_ETIQ) return '';
+        if (!window.FJP_ETIQ) {
+          // Fichier des étiquettes pas encore chargé (ancienne page gardée en cache) : on le charge, puis on redessine
+          if (!document.getElementById('fe-script')) {
+            var sc = document.createElement('script');
+            sc.id = 'fe-script'; sc.src = '../assets/etiquettes.js?v=' + Date.now();
+            sc.onload = function () { if (document.getElementById('zone-fermes')) dessiner(); };
+            document.head.appendChild(sc);
+          }
+          return '';
+        }
         var actifs = produits.filter(function (p) { return p.actif !== false; });
         actifs.sort(function (a, b) { return (offreDe[b.id] ? 1 : 0) - (offreDe[a.id] ? 1 : 0) || (a.ordre || 0) - (b.ordre || 0); });
         var lignes = actifs.map(function (p) {
