@@ -800,7 +800,7 @@
       h += cartePartage(dcCourante);
     }
     h += carteInvites();
-    if (!dcP) h += carteEtiquettes('c' + (cmd.reference || 'invite'), cmd.lignes);
+    h += carteEtiquettes('c' + (cmd.reference || 'invite'), cmd.lignes);
 
     h += '<section class="carte virement"><h2>' + (cmd.paye ? 'Paiement reçu, merci !' : 'Rien à payer pour l’instant') + '</h2>';
     if (!cmd.paye) {
