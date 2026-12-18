@@ -249,7 +249,7 @@
     var h = '<section class="carte etiq"><button type="button" class="etiq-titre" data-etiq-ouvrir="' + esc(cle) + '" aria-expanded="' + e.ouvert + '">' +
       '<span>Étiquettes pour le plateau de fromages</span><span aria-hidden="true">' + (e.ouvert ? '−' : '+') + '</span></button>';
     if (e.ouvert) {
-      h += '<p class="pt-aide">Choisissez les produits, puis téléchargez la feuille A4 à imprimer (à 100 %). Découpez chaque bandeau sur les tirets, pliez-le en deux sur le pointillé autour d’un pic et collez les deux moitiés : le nom se lit devant et derrière.</p><div class="etiq-liste">';
+      h += '<p class="pt-aide">Choisissez les produits, puis téléchargez la feuille A4 à imprimer (à 100 %). Chaque fromage a deux étiquettes identiques : découpez-les sur les tirets et collez-les dos à dos sur un pic, une devant, une derrière.</p><div class="etiq-liste">';
       e.produits.forEach(function (x, i) {
         h += '<label class="etiq-choix"><input type="checkbox" data-etiq-cle="' + esc(cle) + '" data-etiq-i="' + i + '"' + (x.coche ? ' checked' : '') + '>' +
           (PICTOS[x.lait] ? '<img src="images/lait-' + PICTOS[x.lait] + '.png" alt="" width="26" height="26">' : '') + '<span>' + esc(x.nom) + (x.affinage ? '<small>' + esc(x.affinage) + '</small>' : '') + '</span></label>';
@@ -262,18 +262,17 @@
   function faceEtiq(x) {
     var img = PICTOS[x.lait] ? '<img src="images/lait-' + PICTOS[x.lait] + '.png" alt="" style="width:30px;height:30px;border-radius:8px">' : '';
     return '<div style="display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;padding:8px 10px;text-align:center">' + img +
-      '<div style="font-family:Georgia,\'Times New Roman\',serif;font-weight:700;font-size:17px;line-height:1.12;color:#2B2118">' + esc(x.nom) + '</div>' +
+      '<div style="font-family:Georgia,\'Times New Roman\',serif;font-weight:700;font-size:16px;line-height:1.12;color:#2B2118">' + esc(x.nom) + '</div>' +
       (x.affinage ? '<div style="font-family:Georgia,serif;font-style:italic;font-size:13px;color:#5C4A38">' + esc(x.affinage) + '</div>' : '') + '</div>';
   }
   function telechargerEtiquettes(bouton) {
     var e = etiq[bouton.dataset.etiqPdf]; if (!e) return;
     var choisis = e.produits.filter(function (x) { return x.coche; }); if (!choisis.length) return;
-    // Un bandeau recto-verso par fromage (plié autour du pic), séparés par un espace blanc, coins arrondis
-    var h = '<div style="width:718px;background:#fff;display:grid;grid-template-columns:repeat(2,340px);column-gap:24px;row-gap:24px;justify-content:center;padding-top:4px">';
+    // Deux étiquettes identiques par fromage (devant / derrière), séparées par un espace blanc, coins arrondis
+    var h = '<div style="width:718px;background:#fff;display:grid;grid-template-columns:repeat(2,332px);column-gap:26px;row-gap:22px;justify-content:center;padding-top:4px">';
     choisis.forEach(function (x) {
-      var f = faceEtiq(x);
-      h += '<div style="position:relative;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));width:340px;height:120px;box-sizing:border-box;border:1.5px dashed #8E9A9E;border-radius:14px;background:#FFFDF7">' +
-        f + '<div style="position:absolute;left:50%;top:8px;bottom:8px;border-left:1px dotted #B9A98F"></div>' + f + '</div>';
+      var et = '<div style="display:flex;align-items:center;justify-content:center;width:160px;height:116px;box-sizing:border-box;border:1.5px dashed #8E9A9E;border-radius:14px;background:#FFFDF7">' + faceEtiq(x) + '</div>';
+      h += '<div style="display:flex;gap:12px">' + et + et + '</div>';
     });
     h += '</div>';
     var libelle = bouton.textContent;
