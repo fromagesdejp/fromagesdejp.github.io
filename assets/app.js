@@ -112,6 +112,8 @@
   var envoiEnCours = false;
   var portionsParId = {};
   var grandsOuverts = {};   // offre_id -> grands morceaux dépliés
+  var INV = false;          // lien d'invité (?i=…) : on commande sur la commande d'un gourmet
+  var dcCourante = null;    // commande ouverte du gourmet, pour le partage
 
   // Lien personnel : dans l'adresse (?k=…), sinon mémorisé sur cet appareil
   (function () {
@@ -121,23 +123,26 @@
     var dansAppli = p.has('appli');
     if (dansAppli) document.documentElement.classList.add('dans-appli');
     if (p.get('c')) campagneVoulue = Number(p.get('c')) || null;
-    if (k) { jeton = k; if (!dansAppli) stocker('fjp_lien', k); }
-    else { jeton = lire('fjp_lien'); }
+    var i = p.get('i');
+    if (i) { jeton = i; INV = true; if (!dansAppli) stocker('fjp_invite', i); }
+    else if (k) { jeton = k; if (!dansAppli) stocker('fjp_lien', k); }
+    else { jeton = lire('fjp_lien'); if (!jeton && lire('fjp_invite')) { jeton = lire('fjp_invite'); INV = true; } }
+    if (INV) document.documentElement.classList.add('mode-invite');
   })();
 
   // mode : undefined = chargement normal, 'apres' = après validation, 'garder' = garder la saisie en cours
   function charger(mode) {
     if (!jeton) { afficherSansLien(); return; }
     return Promise.all([
-      rpc('bon_de_commande', { p_jeton: jeton, p_campagne_id: campagneVoulue }),
-      rpc('dernieres_commandes', { p_jeton: jeton }).catch(function () {
+      rpc(INV ? 'bon_invite' : 'bon_de_commande', { p_jeton: jeton, p_campagne_id: campagneVoulue }),
+      INV ? Promise.resolve([]) : rpc('dernieres_commandes', { p_jeton: jeton }).catch(function () {
         return rpc('derniere_commande', { p_jeton: jeton }).then(function (x) { return x ? [x] : []; }).catch(function () { return []; });
       })
     ]).then(function (res) {
       var d = res[0];
       data = d; dernieres = res[1] || [];
       if (d.campagne) campagneVoulue = d.campagne.id;
-      if (d.erreur === 'lien_invalide') { stocker('fjp_lien', null); afficherLienInvalide(); return; }
+      if (d.erreur === 'lien_invalide') { stocker(INV ? 'fjp_invite' : 'fjp_lien', null); afficherLienInvalide(); return; }
       bonjour.textContent = 'Bonjour ' + d.gourmet.prenom;
       portionsParId = {};
       (d.categories || []).forEach(function (cat) {
@@ -153,13 +158,13 @@
       } else {
         qte = {};
         if (d.commande) {
-          d.commande.lignes.forEach(function (l) { if (!l.retiree) qte[l.portion_id] = l.quantite; });
-          point = d.commande.point_id;
+          d.commande.lignes.forEach(function (l) { var q = qteHote(l); if (!l.retiree && q > 0) qte[l.portion_id] = q; });
+          point = INV ? d.invite.point_id : d.commande.point_id;
           commentaire = d.commande.commentaire || '';
           vue = 'confirmation';
         } else {
           var memo = Number(lire('fjp_point'));
-          point = d.points.some(function (p) { return p.id === memo; }) ? memo : (d.points.length === 1 ? d.points[0].id : null);
+          point = INV ? d.invite.point_id : (d.points.some(function (p) { return p.id === memo; }) ? memo : (d.points.length === 1 ? d.points[0].id : null));
           vue = 'bon';
         }
       }
@@ -183,6 +188,7 @@
   }
   function afficherFermee() {
     var d = data;
+    if (INV) { afficherFermeeInvite(); return; }
     var h = carteVirementUnique() + dernieres.map(carteDerniere).join('');
     h += '<div class="carte"><h1' + (dernieres.length ? ' style="font-size:19px"' : '') + '>Pas de commande en cours</h1>';
     if (d.prochaine_commande) h += '<p>Prochaine commande prévue : <b>' + esc(dateSimple(d.prochaine_commande)) + '</b>. Vous recevrez un mail à l’ouverture.</p>';
@@ -199,12 +205,84 @@
     app.innerHTML = h;
   }
 
+  // ---------- Liens d'invités ----------
+  // Noms des invités du gourmet (leurs articles sont sur sa commande, à leur nom)
+  function nomsInvites() { return ((data && data.invites) || []).map(function (x) { return x.nom; }); }
+  // Quantité d'une ligne qui revient au gourmet lui-même (sans les articles de ses invités)
+  function qteHote(l) {
+    if (INV) return l.quantite;
+    var n = nomsInvites();
+    return l.quantite - (l.pour || []).filter(function (x) { return x && n.indexOf(x) >= 0; }).length;
+  }
+  function lienInvite(j) { return location.href.split('?')[0].split('#')[0] + '?i=' + encodeURIComponent(j); }
+  function bandeauInvite() {
+    if (!INV || !data.invite) return '';
+    var v = data.invite;
+    return '<div class="bandeau info" role="note">Vous commandez avec <b>' + esc(v.hote) + '</b> : vos fromages s’ajoutent à sa commande, à votre nom, et c’est lui qui les récupère. ' +
+      'Après la pesée, vous recevrez le montant exact à régler <b>à ' + esc(v.hote) + '</b> (pas à Jean-Paul).</div>';
+  }
+  // Carte « Mes invités » du gourmet : liens personnels, IBAN pour leurs factures
+  function carteInvites() {
+    if (INV || !data || !data.invites) return '';
+    var l = data.invites, ib = data.iban_partage || {};
+    var h = '<section class="carte invites"><h2>Commander avec des invités</h2>' +
+      '<p class="pt-aide">Chaque invité reçoit un lien pour choisir ses fromages jusqu’à la fin de la commande. Ses articles s’ajoutent à votre commande, à son nom. ' +
+      'C’est toujours vous qui payez Jean-Paul ; après la pesée, l’invité reçoit par mail sa facture avec le virement à vous faire (sans e-mail : téléchargez son récap plus bas).</p>';
+    l.forEach(function (x) {
+      h += '<div class="inv-ligne"><div><b>' + esc(x.nom) + '</b><small>' + esc(x.email || 'sans e-mail : pas de facture automatique') + '</small></div>' +
+        '<div class="inv-btns"><button type="button" class="petit-bouton" data-inv-copier="' + esc(x.jeton) + '">Copier le lien</button>' +
+        (navigator.share ? '<button type="button" class="petit-bouton" data-inv-envoyer="' + esc(x.jeton) + '" data-inv-nom="' + esc(x.nom) + '">Envoyer…</button>' : '') +
+        '<a class="petit-bouton" href="' + esc(lienInvite(x.jeton)) + '" target="_blank" rel="noopener">Ouvrir son bon</a>' +
+        '<button type="button" class="petit-bouton discret" data-inv-retirer="' + esc(x.nom) + '">Retirer</button></div></div>';
+    });
+    h += '<div class="inv-ajout"><input type="text" maxlength="40" id="inv-nom" placeholder="Prénom ou nom de l’invité" aria-label="Nom de l’invité">' +
+      '<input type="email" id="inv-email" placeholder="E-mail (facultatif)" aria-label="E-mail de l’invité (facultatif)">' +
+      '<button type="button" class="petit-bouton" id="inv-creer">+ Créer son lien</button></div>' +
+      '<details class="inv-iban"' + (ib.iban ? '' : ' open') + '><summary>Mes coordonnées pour le virement des invités</summary>' +
+      '<label>Titulaire du compte<input type="text" id="inv-titulaire" maxlength="80" value="' + esc(ib.titulaire || '') + '" placeholder="' + esc(((data.gourmet.prenom || '') + ' ' + (data.gourmet.nom || '')).trim()) + '"></label>' +
+      '<label>IBAN<input type="text" id="inv-iban" maxlength="40" value="' + esc(ib.iban || '') + '" placeholder="FR76 …" autocomplete="off"></label>' +
+      '<button type="button" class="petit-bouton" id="inv-iban-ok">Enregistrer</button></details></section>';
+    return h;
+  }
+  // Lien d'invité, commande close : récapitulatif et facture
+  function afficherFermeeInvite() {
+    var d = data, v = d.invite || {}, h = '';
+    (d.recap || []).forEach(function (r) {
+      h += '<section class="carte"><h1 style="font-size:20px">Mes fromages « ' + esc(r.campagne) + ' »</h1>' +
+        '<p style="margin:-4px 0 10px;color:var(--texte-doux)">Avec la commande de ' + esc(v.hote) + '</p>';
+      if (!r.prete) h += '<div class="bandeau info" style="margin:0 0 12px">Jean-Paul pèse les fromages à la coupe. Vous recevrez par mail le montant exact à régler à ' + esc(v.hote) + '.</div>';
+      r.lignes.forEach(function (l) {
+        var det = (l.morceaux || []).filter(function (m) { return r.prete && (m.poids || l.quantite > 1); }).map(function (m, i) {
+          return (l.quantite > 1 ? 'morceau ' + (i + 1) + ' : ' : 'pesé : ') + (m.poids ? poidsPrecis(m.poids) + ' · ' : '') + prix(m.prix);
+        }).join('<br>');
+        h += '<div class="recap-ligne"><span>' + l.quantite + ' × ' + esc(l.nom) + (det ? '<small style="display:block;font-size:13px;color:var(--texte-doux)">' + det + '</small>' : '') + '</span><b>' + prix(l.prix) + '</b></div>';
+      });
+      h += '<div class="recap-total"><span>' + (r.prete ? 'Montant à payer' : 'Montant estimé') + '</span><b>' + prix(r.montant) + '</b></div>';
+      if (r.prete) h += '<p style="margin:4px 0 0;font-size:13px;color:var(--texte-doux)">Prix au poids réel, livraison comprise.</p>';
+      if (r.point) h += '<p style="margin-top:10px;font-size:14px;color:var(--texte-doux)">Livraison ' + esc(dateSimple(r.point.date_livraison)) + ' · ' + esc([r.point.ville, r.point.lieu, r.point.heure].filter(Boolean).join(', ')) + ' (récupéré par ' + esc(v.hote) + ')</p>';
+      h += '</section>';
+      if (r.prete) {
+        var lib = 'Fromages ' + v.nom;
+        h += '<section class="carte virement"><h2 style="color:#B71C1C">Merci d’envoyer votre virement de ' + esc(prix(r.montant)) + ' à ' + esc(v.hote) + '</h2>' +
+          '<div class="etiq">Titulaire</div><div class="val">' + esc(v.titulaire || v.hote) + '</div>' +
+          (v.iban ? '<div class="etiq">IBAN</div><div class="val">' + esc(v.iban) + '</div>' : '') +
+          '<div class="etiq">À écrire dans le libellé du virement</div><div class="ref"><div class="val">' + esc(lib) + '</div>' +
+          '<button type="button" class="petit-bouton" data-copier="' + esc(lib) + '">Copier</button></div></section>';
+      }
+    });
+    h += '<div class="carte"><h1' + ((d.recap || []).length ? ' style="font-size:19px"' : '') + '>Pas de commande ouverte</h1><p>' +
+      (d.prochaine_commande ? 'Prochaine commande prévue : <b>' + esc(dateSimple(d.prochaine_commande)) + '</b>. ' : '') +
+      'Ce lien restera valable : ' + esc(v.hote || '') + ' vous préviendra à la prochaine commande.</p></div>';
+    app.innerHTML = h;
+  }
+
   // ---------- Partage d'une commande entre plusieurs personnes (essai) ----------
   // Chaque unité (morceau pesé ou pièce) est attribuée à une personne ; « Moi » par défaut.
   function nomsPartage(dc) {
     var noms = [];
     try { noms = JSON.parse(lire('fjp_noms_' + dc.reference) || '[]'); } catch (e) { noms = []; }
     dc.lignes.forEach(function (l) { (l.pour || []).forEach(function (n) { if (n && noms.indexOf(n) < 0) noms.push(n); }); });
+    nomsInvites().forEach(function (n) { if (noms.indexOf(n) < 0) noms.push(n); });
     return noms;
   }
   function unitesPartage(dc) {
@@ -232,7 +310,13 @@
       h += '<p class="pt-noms">' + ['Moi'].concat(noms).map(function (n) { return '<span>' + esc(n) + '</span>'; }).join('') + '</p>';
     }
     h += '<div class="pt-liste">';
+    var invs = nomsInvites();
     unites.forEach(function (u) {
+      if (u.pour && invs.indexOf(u.pour) >= 0) {
+        h += '<div class="pt-ligne"><span>' + esc(u.nom) + (u.detail ? '<small>' + esc(u.detail) + '</small>' : '') + '</span>' +
+          '<b>' + prix(u.prix) + '</b><span class="pt-invite">Choisi par ' + esc(u.pour) + ' (son lien)</span></div>';
+        return;
+      }
       h += '<div class="pt-ligne"><span>' + esc(u.nom) + (u.detail ? '<small>' + esc(u.detail) + '</small>' : '') + '</span>' +
         '<b>' + prix(u.prix) + '</b>' +
         '<select data-pt-ligne="' + u.l.id + '" data-pt-i="' + u.i + '" data-pt-ref="' + ref + '" aria-label="Pour qui : ' + esc(u.nom) + (u.detail ? ', ' + esc(u.detail) : '') + '"' + (noms.length ? '' : ' disabled') + '>' +
@@ -321,7 +405,7 @@
     var a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = nom;
     document.body.appendChild(a); a.click(); setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 10000);
   }
-  function dcParRef(ref) { return dernieres.filter(function (x) { return x.reference === ref; })[0]; }
+  function dcParRef(ref) { return dernieres.filter(function (x) { return x.reference === ref; })[0] || (dcCourante && dcCourante.reference === ref ? dcCourante : null); }
   function redessinerPartage() { var y = window.scrollY; if (data && data.campagne) afficher(); else afficherFermee(); window.scrollTo(0, y); }
 
   // Plusieurs commandes validées et non payées (une par ferme) : tout payer en un seul virement
@@ -442,7 +526,7 @@
     var c = data.commande;
     if (!c) return total().articles > 0;
     var avant = {};
-    c.lignes.forEach(function (l) { if (!l.retiree) avant[l.portion_id] = l.quantite; });
+    c.lignes.forEach(function (l) { var q = qteHote(l); if (!l.retiree && q > 0) avant[l.portion_id] = q; });
     var ids = Object.keys(Object.assign({}, avant, qte));
     if (ids.some(function (id) { return (avant[id] || 0) !== (qte[id] || 0); })) return true;
     return point !== c.point_id || (commentaire || '') !== (c.commentaire || '');
@@ -457,6 +541,7 @@
     h += carteVirementUnique() + dernieres.filter(function (x) { return x.prete && !x.paye; }).map(carteDerniere).join('');
     h += choixCampagnes();
     h += bandeauAdmin();
+    h += bandeauInvite();
     h += '<section class="carte"><h1>' + esc(c.nom) + '</h1>';
     if (c.ferme && fermesListe().length > 1) h += '<p class="message" style="font-weight:800;color:var(--canard-fonce,#0B6E78);margin-top:-4px">' + esc(c.ferme) + '</p>';
     if (c.message) h += '<p class="message">' + esc(c.message) + '</p>';
@@ -471,7 +556,10 @@
     if (!d.points.length) {
       h += '<div class="bandeau attention" style="margin:12px 0 0">Le lieu de livraison n’est pas encore indiqué : vous pourrez valider votre commande dès que Jean-Paul l’aura ajouté.</div>';
     }
-    if (d.points.length) {
+    if (INV) {
+      var ptI = d.points.filter(function (p) { return p.id === point; })[0];
+      if (ptI) h += '<p class="message" style="margin-top:12px">Livraison : <b>' + esc(ptI.ville) + '</b>' + (ptI.lieu ? ', ' + esc(ptI.lieu) : '') + ' — récupéré par ' + esc(d.invite.hote) + '.</p>';
+    } else if (d.points.length) {
       h += '<div class="points-titre" id="titre-points">Mon point de livraison</div><div role="group" aria-labelledby="titre-points">';
       d.points.forEach(function (p) {
         var detail = [p.lieu, p.heure].filter(Boolean).join(' · ');
@@ -482,10 +570,11 @@
       h += '</div>';
     }
     h += '</section>';
-    h += '<p class="avis">Prix transport compris. Les fromages à la coupe (300 g, 500 g, 1 kg, jusqu’à 2 kg) ne tombent jamais au gramme près : leur prix est estimé ici, puis calculé au poids réel à l’arrivée. Vous paierez seulement quand Jean-Paul vous aura envoyé le montant exact. Produits sous réserve de disponibilité.</p>';
+    h += '<p class="avis">Prix transport compris. Les fromages à la coupe (300 g, 500 g, 1 kg, jusqu’à 2 kg) ne tombent jamais au gramme près : leur prix est estimé ici, puis calculé au poids réel à l’arrivée. ' + (INV ? 'Vous paierez ' + esc(d.invite.hote) + ' après la pesée, quand vous aurez reçu le montant exact.' : 'Vous paierez seulement quand Jean-Paul vous aura envoyé le montant exact.') + ' Produits sous réserve de disponibilité.</p>';
 
     if (alerte) h += '<div class="bandeau ' + alerte.type + '" role="alert">' + alerte.html + '</div>';
     if (d.commande) h += '<div class="bandeau info">Votre commande est déjà enregistrée. Modifiez les quantités puis validez à nouveau.</div>';
+    if (!d.commande) h += carteInvites();
 
     var blocs = parFerme(d.categories);
     blocs.forEach(function (bloc) {
@@ -542,7 +631,7 @@
      });
     });
 
-    h += '<div class="commentaire"><label for="commentaire">Un mot pour Jean-Paul (facultatif)</label>' +
+    if (!INV) h += '<div class="commentaire"><label for="commentaire">Un mot pour Jean-Paul (facultatif)</label>' +
       '<textarea id="commentaire" maxlength="500" placeholder="Ex. : le Cantal est pour ma voisine">' + esc(commentaire) + '</textarea></div>';
 
     h += '<div class="pied"><div class="pied-ligne"><span id="nb-articles"></span><b id="total"></b></div>' +
@@ -579,6 +668,7 @@
     h += carteVirementUnique() + dernieres.filter(function (x) { return x.prete && !x.paye; }).map(carteDerniere).join('');
     h += choixCampagnes();
     h += bandeauAdmin();
+    h += bandeauInvite();
     h += '<section class="carte"><div class="coche" aria-hidden="true"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></div>' +
       '<h1>Merci ' + esc(d.gourmet.prenom) + ' !</h1><p>Votre commande « ' + esc(c.nom) + ' »' + (c.ferme && fermesListe().length > 1 ? ' (' + esc(c.ferme) + ')' : '') + ' est bien enregistrée.</p>';
     var gpes = lignesParFerme(cmd.lignes, function (l) { var e = portionsParId[l.portion_id]; return l.ferme_id || (e && e.produit.ferme_id); });
@@ -609,11 +699,19 @@
     h += '</section>';
     // Partage entre plusieurs personnes : toujours visible sous la commande, même payée
     var dcP = dernieres.filter(function (x) { return x.reference === cmd.reference; })[0];
+    dcCourante = null;
     if (dcP && dcP.partage && !(dcP.prete && !dcP.paye)) h += cartePartage(dcP);
+    else if (!dcP && !INV && cmd.partage && cmd.reference) {
+      dcCourante = { reference: cmd.reference, campagne: c.nom, ferme: c.ferme, prete: cmd.prete, paye: cmd.paye, partage: true,
+        point: pt ? { date_livraison: pt.date_livraison } : null, lignes: cmd.lignes };
+      h += cartePartage(dcCourante);
+    }
+    h += carteInvites();
 
     h += '<section class="carte virement"><h2>' + (cmd.paye ? 'Paiement reçu, merci !' : 'Rien à payer pour l’instant') + '</h2>';
     if (!cmd.paye) {
-      h += '<p style="margin:0">À l’arrivée des fromages, Jean-Paul pèse chaque morceau à la coupe et vous envoie par mail le <b>montant exact</b>, avec ses coordonnées pour le virement.</p>';
+      h += INV ? '<p style="margin:0">À l’arrivée des fromages, Jean-Paul pèse chaque morceau à la coupe. Vous recevrez ensuite le <b>montant exact</b> à régler à ' + esc(data.invite.hote) + ', avec ses coordonnées pour le virement.</p>'
+        : '<p style="margin:0">À l’arrivée des fromages, Jean-Paul pèse chaque morceau à la coupe et vous envoie par mail le <b>montant exact</b>, avec ses coordonnées pour le virement.</p>';
     }
     h += '</section>';
 
@@ -638,10 +736,16 @@
     var lignes = Object.keys(qte).filter(function (id) { return qte[id] > 0; })
       .map(function (id) { return { portion_id: Number(id), quantite: qte[id] }; });
     envoiEnCours = true; majPied();
-    rpc('valider_commande', { p_jeton: jeton, p_point_id: point, p_lignes: lignes, p_commentaire: commentaire, p_campagne_id: data.campagne.id })
+    (INV ? rpc('valider_invite', { p_jeton: jeton, p_campagne_id: data.campagne.id, p_lignes: lignes })
+      : rpc('valider_commande', { p_jeton: jeton, p_point_id: point, p_lignes: lignes, p_commentaire: commentaire, p_campagne_id: data.campagne.id }))
       .then(function (r) {
         envoiEnCours = false;
-        if (r.ok) { stocker('fjp_point', String(point)); alerte = null; return charger('apres'); }
+        if (r.ok) {
+          if (!INV) stocker('fjp_point', String(point));
+          alerte = null;
+          if (INV && !lignes.length) { alerte = { type: 'info', html: 'Votre commande a été annulée.' }; return charger(); }
+          return charger('apres');
+        }
         var msg = {
           campagne_close: 'La commande est close : il n’est plus possible de commander. Contactez Jean-Paul si besoin.',
           produit_indisponible: 'Un des produits choisis n’est plus proposé. La liste a été mise à jour, vérifiez votre commande.',
@@ -650,6 +754,7 @@
           deja_pesee: 'Cette commande est déjà validée à la pesée : touchez « Corriger » dans la rubrique « Pesée » de l’appli, puis recommencez.',
           lien_invalide: 'Votre lien ne fonctionne plus. Demandez-en un nouveau à Jean-Paul.'
         }[r.erreur];
+        if (INV && r.erreur === 'deja_pesee') msg = 'Les fromages sont déjà pesés : la commande ne peut plus changer.';
         if (r.erreur === 'stock_insuffisant') {
           msg = 'Il n’y a plus assez de stock pour : ' + r.details.map(function (x) {
             return '<b>' + esc(x.produit) + '</b> (il reste ' + esc(poids(x.reste_g)) + ')';
@@ -802,11 +907,50 @@
       redessinerPartage();
       return;
     }
+    if (t.dataset.invCopier) {
+      var url = lienInvite(t.dataset.invCopier), lib0 = t.textContent;
+      var ok2 = function () { t.textContent = 'Lien copié !'; setTimeout(function () { t.textContent = lib0; }, 2000); };
+      if (navigator.clipboard) navigator.clipboard.writeText(url).then(ok2, function () { window.prompt('Copiez ce lien :', url); });
+      else window.prompt('Copiez ce lien :', url);
+      return;
+    }
+    if (t.dataset.invEnvoyer) {
+      var hote = ((data.gourmet.prenom || '') + ' ' + (data.gourmet.nom || '')).trim();
+      navigator.share({ title: 'Commande de fromages', text: 'Bonjour ' + t.dataset.invNom + ', voici ton lien pour choisir tes fromages avec ma commande (' + hote + ') :', url: lienInvite(t.dataset.invEnvoyer) }).catch(function () {});
+      return;
+    }
+    if (t.dataset.invRetirer) {
+      if (!window.confirm('Retirer ' + t.dataset.invRetirer + ' ? Son lien ne marchera plus. Les fromages déjà choisis restent sur votre commande, à son nom.')) return;
+      rpc('supprimer_invite', { p_jeton: jeton, p_nom: t.dataset.invRetirer }).then(function () { return charger(vue === 'confirmation' ? 'apres' : 'garder'); });
+      return;
+    }
+    if (t.id === 'inv-creer') {
+      var nI = document.getElementById('inv-nom'), eI = document.getElementById('inv-email');
+      if (!nI.value.trim()) { nI.focus(); return; }
+      t.disabled = true;
+      rpc('creer_invite', { p_jeton: jeton, p_nom: nI.value, p_email: eI.value }).then(function (r) {
+        t.disabled = false;
+        if (r.erreur) { window.alert({ email: 'Cet e-mail ne semble pas correct.', nom: 'Indiquez le nom de l’invité.' }[r.erreur] || 'Le lien n’a pas pu être créé.'); return; }
+        return charger(vue === 'confirmation' ? 'apres' : 'garder');
+      }).catch(function () { t.disabled = false; window.alert('Le lien n’a pas pu être créé. Vérifiez votre connexion.'); });
+      return;
+    }
+    if (t.id === 'inv-iban-ok') {
+      t.disabled = true;
+      rpc('reglage_iban_partage', { p_jeton: jeton, p_titulaire: document.getElementById('inv-titulaire').value, p_iban: document.getElementById('inv-iban').value }).then(function () {
+        t.disabled = false; t.textContent = 'Enregistré ✓'; setTimeout(function () { t.textContent = 'Enregistrer'; }, 2000);
+      }).catch(function () { t.disabled = false; window.alert('Non enregistré. Vérifiez votre connexion.'); });
+      return;
+    }
     if (t.dataset.copier) {
       var ref = t.dataset.copier;
       var fait = function () { t.textContent = 'Copié !'; setTimeout(function () { t.textContent = 'Copier'; }, 2000); };
       if (navigator.clipboard) navigator.clipboard.writeText(ref).then(fait, function () {});
       return;
+    }
+    if (t.id === 'annuler' && INV) {
+      if (!window.confirm('Annuler votre commande ? Vous pourrez en refaire une tant que la commande est ouverte.')) return;
+      qte = {}; valider(); return;
     }
     if (t.id === 'annuler') {
       if (!window.confirm(data.campagne.close ? 'Annuler cette commande ? (La campagne est close : seul l’admin peut en refaire une.)' : 'Annuler votre commande ? Vous pourrez en refaire une tant que la commande est ouverte.')) return;

@@ -80,3 +80,17 @@ button:focus-visible, a:focus-visible { outline: 3px solid var(--fromage); outli
 .pt-sous-total > div:first-child { flex: 1 1 0; }
 .pt-recap-btns { flex-basis: 100%; display: flex; gap: 8px; flex-wrap: wrap; }
 .pt-sous-total > b { font-size: 17px; white-space: nowrap; }
+/* Liens d'invités (commande partagée) */
+.invites h2 { font-size: 19px; margin: 0 0 6px; }
+.inv-ligne { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px 12px; padding: 10px 0; border-top: 1px solid #EEF1F2; }
+.inv-ligne small { display: block; font-size: 13px; color: var(--texte-doux); }
+.inv-btns { display: flex; flex-wrap: wrap; gap: 6px; }
+.inv-btns a.petit-bouton { text-decoration: none; display: inline-flex; align-items: center; }
+.inv-ajout { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0 6px; }
+.inv-ajout input, .inv-iban input { flex: 1 1 170px; min-height: 44px; padding: 0 12px; border: 2px solid var(--bord, #D5E0E3); border-radius: 12px; font: inherit; }
+.inv-iban { margin-top: 10px; }
+.inv-iban summary { cursor: pointer; font-weight: 700; color: var(--canard, #0B6E78); padding: 6px 0; }
+.inv-iban label { display: flex; flex-direction: column; gap: 4px; font-size: 14px; margin: 6px 0; }
+.pt-invite { grid-column: 1 / -1; font-size: 13px; color: var(--canard, #0B6E78); font-weight: 700; }
+.petit-bouton.discret { background: transparent; color: var(--rouge, #B3261E); border-color: transparent; text-decoration: underline; }
+.inv-iban label input { flex: none; width: 100%; box-sizing: border-box; }
