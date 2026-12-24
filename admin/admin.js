@@ -837,10 +837,10 @@
         if (rows.some(function (r) { return r.mode === 'coupe'; })) h += '<p class="une-ligne" style="font-size:15.5px;font-weight:700;color:var(--texte);margin-top:14px;line-height:1.4">Chaque morceau « à la coupe » est préparé séparément (ex. 6 × 500 g = six morceaux de 500 g).</p>';
       }
       // Coordonnées de JP, bien visibles en bas du bon (aussi à l'impression)
-      // (modifiables dans « Réglages » ; valeurs d'origine si la base n'a pas encore ces réglages)
-      var bonNom = reg.bon_nom || 'M. THIOU Jean-Paul', bonTel = reg.bon_telephone || '06 83 87 31 69';
-      var bonAdr = reg.bon_adresse != null ? reg.bon_adresse : 'THIOU Jean-Paul\n5 rue du Pré Brochet, lieu-dit « Limon »\n86120 Curçay-sur-Dive';
-      var bonSig = reg.bon_signature != null ? reg.bon_signature : 'Amitié,\nJP THIOU';
+      // (modifiables dans « Réglages » ; jamais écrites ici : ce fichier est public)
+      var bonNom = reg.bon_nom || reg.titulaire || 'Jean-Paul', bonTel = reg.bon_telephone || '';
+      var bonAdr = reg.bon_adresse || '';
+      var bonSig = reg.bon_signature != null ? reg.bon_signature : (reg.signature || '');
       function lignesBr(t) { return esc(t).replace(/\n/g, '<br>'); }
       h += '<div style="margin-top:18px;border:2px solid #0B6E78;border-radius:14px;padding:14px 16px;background:#F3FAFA;page-break-inside:avoid">' +
         '<p style="margin:0 0 10px;font-size:15px">Si vous avez des soucis avec cette commande, voici mes coordonnées :<br>' +

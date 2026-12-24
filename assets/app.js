@@ -978,14 +978,17 @@
       qte = {}; valider(); return;
     }
     if (t.id === 'annuler') {
-      // L'annulation emporte aussi les fromages des invités : on prévient avant
-      var dInv = {};
+      // Les fromages choisis par les invités restent commandés, à leur nom
+      var dInv = {}, dMoi = 0;
       ((data.commande && data.commande.lignes) || []).forEach(function (l) {
         if (l.retiree) return;
+        dMoi += qteHote(l);
         (l.pour || []).forEach(function (n) { if (n && nomsInvites().indexOf(n) >= 0) dInv[n] = true; });
       });
       var nInv = Object.keys(dInv);
-      if (!window.confirm(nInv.length ? 'Attention : annuler votre commande annule aussi les fromages choisis par vos invités (' + nInv.join(', ') + '). Annuler quand même ? Pour garder les leurs, touchez « Modifier ma commande » et retirez seulement les vôtres.' : data.campagne.close ? 'Annuler cette commande ? (La campagne est close : seul l’admin peut en refaire une.)' : 'Annuler votre commande ? Vous pourrez en refaire une tant que la commande est ouverte.')) return;
+      var msgInv = 'Votre commande ne contient plus que les fromages de vos invités (' + nInv.join(', ') + '). Pour tout annuler, demandez-leur d’annuler avec leur lien, ou retirez-les d’abord dans « Commander avec des invités ».';
+      if (nInv.length && !dMoi) { window.alert(msgInv); return; }
+      if (!window.confirm(nInv.length ? 'Annuler vos fromages ? Ceux de vos invités (' + nInv.join(', ') + ') restent commandés, à leur nom, et c’est toujours vous qui les payez à Jean-Paul.' : data.campagne.close ? 'Annuler cette commande ? (La campagne est close : seul l’admin peut en refaire une.)' : 'Annuler votre commande ? Vous pourrez en refaire une tant que la commande est ouverte.')) return;
       rpc('annuler_commande', { p_jeton: jeton, p_campagne_id: data.campagne.id }).then(function (r) {
         alerte = r && r.erreur === 'deja_pesee' ? { type: 'erreur', html: 'Cette commande est déjà validée à la pesée : touchez « Corriger » dans « Pesée » d’abord.' }
           : r && r.erreur === 'invites_seuls' ? { type: 'info', html: 'Il ne reste que les fromages de vos invités sur votre commande.' }
