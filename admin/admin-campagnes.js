@@ -222,7 +222,8 @@
         if (c.statut === 'preparation') h += '<button class="bouton" type="button" data-statut="ouverte">Ouvrir maintenant</button>';
         if (c.statut === 'ouverte') h += '<button class="bouton second" type="button" data-statut="cloturee">Clôturer maintenant</button>';
         if (c.statut === 'cloturee') h += '<button class="bouton second" type="button" data-statut="ouverte">Rouvrir (penser à repousser la fin de commande)</button>' +
-          '<button class="bouton" type="button" data-statut="terminee">Terminer (tout est livré et payé)</button>';
+          '<button class="bouton" type="button" data-statut="terminee">Terminer (tout est livré et payé)</button>' +
+          '<small style="display:block;text-align:center;color:var(--texte-doux);font-size:13px">Se fait tout seul 7 jours après que toutes les commandes sont pesées et payées.</small>';
         if (c.statut === 'terminee') h += '<p style="margin:0">Campagne archivée.</p>';
         h += '</div></section>';
         app.innerHTML = h;
