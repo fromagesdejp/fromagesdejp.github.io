@@ -104,3 +104,6 @@ button:focus-visible, a:focus-visible { outline: 3px solid var(--fromage); outli
 .etiq-choix input { width: 22px; height: 22px; flex: none; margin: 0; }
 .etiq-choix img { border-radius: 7px; flex: none; }
 .etiq-choix small { display: block; font-size: 13px; color: var(--texte-doux); }
+
+/* iPhone : sous 16 px, un champ fait zoomer la page tout seul */
+.inv-iban input, .inv-ajout input, .pt-ligne select, .pt-ajout input { font-size: 16px; }

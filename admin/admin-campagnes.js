@@ -162,8 +162,8 @@
               return '<button type="button" data-rappel="' + x + '" aria-pressed="' + (rap.indexOf(x) >= 0) + '">' + esc(libRappel(x)) + ' avant</button>';
             }).join('') + '</div>' +
             '<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:6px 0 0;font-size:14px">Autre :' +
-              '<input id="r-nb" inputmode="numeric" style="width:64px" placeholder="10">' +
-              '<select id="r-unite" style="width:auto"><option value="24">jours</option><option value="1">heures</option></select> avant' +
+              '<input id="r-nb" aria-label="Combien de temps avant" inputmode="numeric" style="width:64px" placeholder="10">' +
+              '<select id="r-unite" aria-label="Jours ou heures" style="width:auto"><option value="24">jours</option><option value="1">heures</option></select> avant' +
               '<button class="btn clair" type="button" data-rappel-ajout>Ajouter</button></div>' +
             '<p style="margin:10px 0 0;font-size:14px">' + (!rap.length ? 'Aucun rappel : seul le mail d’ouverture part.'
               : 'Prévus : ' + rap.map(function (x) {

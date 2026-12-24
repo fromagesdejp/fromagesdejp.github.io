@@ -595,7 +595,6 @@
 
     if (alerte) h += '<div class="bandeau ' + alerte.type + '" role="alert">' + alerte.html + '</div>';
     if (d.commande) h += '<div class="bandeau info">Votre commande est déjà enregistrée. Modifiez les quantités puis validez à nouveau.</div>';
-    if (!d.commande) h += carteInvites();
 
     var blocs = parFerme(d.categories);
     blocs.forEach(function (bloc) {
@@ -652,6 +651,8 @@
      });
     });
 
+    // Après les fromages : le bon reste simple pour ceux qui commandent seuls
+    if (!d.commande) h += carteInvites();
     if (!INV) h += '<div class="commentaire"><label for="commentaire">Un mot pour Jean-Paul (facultatif)</label>' +
       '<textarea id="commentaire" maxlength="500" placeholder="Ex. : le Cantal est pour ma voisine">' + esc(commentaire) + '</textarea></div>';
 
@@ -944,7 +945,8 @@
     }
     if (t.dataset.invRetirer) {
       if (!window.confirm('Retirer ' + t.dataset.invRetirer + ' ? Son lien ne marchera plus. Les fromages déjà choisis restent sur votre commande, à son nom.')) return;
-      rpc('supprimer_invite', { p_jeton: jeton, p_nom: t.dataset.invRetirer }).then(function () { return charger(vue === 'confirmation' ? 'apres' : 'garder'); });
+      rpc('supprimer_invite', { p_jeton: jeton, p_nom: t.dataset.invRetirer }).then(function () { return charger(vue === 'confirmation' ? 'apres' : 'garder'); })
+        .catch(function () { window.alert('L’invité n’a pas pu être retiré. Vérifiez votre connexion et réessayez.'); });
       return;
     }
     if (t.id === 'inv-creer') {
@@ -976,12 +978,26 @@
       qte = {}; valider(); return;
     }
     if (t.id === 'annuler') {
-      if (!window.confirm(data.campagne.close ? 'Annuler cette commande ? (La campagne est close : seul l’admin peut en refaire une.)' : 'Annuler votre commande ? Vous pourrez en refaire une tant que la commande est ouverte.')) return;
+      // L'annulation emporte aussi les fromages des invités : on prévient avant
+      var dInv = {};
+      ((data.commande && data.commande.lignes) || []).forEach(function (l) {
+        if (l.retiree) return;
+        (l.pour || []).forEach(function (n) { if (n && nomsInvites().indexOf(n) >= 0) dInv[n] = true; });
+      });
+      var nInv = Object.keys(dInv);
+      if (!window.confirm(nInv.length ? 'Attention : annuler votre commande annule aussi les fromages choisis par vos invités (' + nInv.join(', ') + '). Annuler quand même ? Pour garder les leurs, touchez « Modifier ma commande » et retirez seulement les vôtres.' : data.campagne.close ? 'Annuler cette commande ? (La campagne est close : seul l’admin peut en refaire une.)' : 'Annuler votre commande ? Vous pourrez en refaire une tant que la commande est ouverte.')) return;
       rpc('annuler_commande', { p_jeton: jeton, p_campagne_id: data.campagne.id }).then(function (r) {
         alerte = r && r.erreur === 'deja_pesee' ? { type: 'erreur', html: 'Cette commande est déjà validée à la pesée : touchez « Corriger » dans « Pesée » d’abord.' }
+          : r && r.erreur === 'invites_seuls' ? { type: 'info', html: 'Il ne reste que les fromages de vos invités sur votre commande.' }
+          : r && r.erreur ? { type: 'erreur', html: 'La commande n’a pas pu être annulée : elle est peut-être déjà close. Contactez Jean-Paul.' }
+          : r && r.invites_gardes ? { type: 'info', html: 'Vos fromages ont été annulés. Ceux de vos invités restent commandés, à leur nom.' }
           : { type: 'info', html: 'Votre commande a été annulée.' };
         return charger();
-      }).then(function () { if (data && data.campagne) { vue = 'bon'; afficher(); } });
+      }).then(function () { if (data && data.campagne) { vue = 'bon'; afficher(); } })
+        .catch(function () {
+          alerte = { type: 'erreur', html: 'La commande n’a pas pu être annulée. Vérifiez votre connexion Internet, puis réessayez.' };
+          afficher(); window.scrollTo(0, 0);
+        });
     }
   });
 

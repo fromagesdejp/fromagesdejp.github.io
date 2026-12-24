@@ -44,6 +44,8 @@
     '.pe-saisie input:focus { outline: none; border-color: var(--canard); box-shadow: 0 0 0 3px var(--canard-clair); }',
     '.pe-total { display: flex; justify-content: space-between; align-items: baseline; margin: 12px 0; padding-top: 10px; border-top: 2px solid #EEF1F2; font-size: 17px; }',
     '.pe-total b { font-size: 22px; }',
+    '.pe-manque { margin: 6px 0 0; font-size: 13px; font-weight: 700; color: #8A5A00; } .pe-manque:empty { display: none; }',
+    '.pe-aide summary { cursor: pointer; font-size: 14px; font-weight: 700; color: var(--canard); padding: 6px 0; }',
     '.pe-ok { color: #1E7A46; font-weight: 700; }',
     /* La rubrique utilise .detail : on annule sa mise en ligne des blocs */
     '.detail .pe-corps, .detail .pe-barre, .detail [id^="barre-"] { display: block; padding: 0; }',
@@ -62,10 +64,20 @@
   // (plus de choix Prix / Poids : JP tape les deux)           // ligne_id -> 'prix' | 'poids' (le prix par défaut)
 
   function nombre(v) { var n = Number(String(v).replace(/\s/g, '').replace(',', '.')); return isFinite(n) && n > 0 ? n : 0; }
+  // Pesée commencée mais pas complète : gardée sur l'appareil jusqu'à ce que tous les morceaux soient remplis
+  var CLE_BROUILLON = 'fjp_pesee', brouillons = {};
+  try { brouillons = JSON.parse(localStorage.getItem(CLE_BROUILLON) || '{}') || {}; } catch (e) { brouillons = {}; }
+  function garderBrouillons() { try { localStorage.setItem(CLE_BROUILLON, JSON.stringify(brouillons)); } catch (e) {} }
+  function noterBrouillon(app, id) {
+    var b = { poids: [], prix: [] };
+    app.querySelectorAll('input[data-ligne="' + id + '"]').forEach(function (x) { b[x.dataset.k][Number(x.dataset.i)] = x.value; });
+    brouillons[id] = b; garderBrouillons();
+  }
+  function oublierBrouillon(id) { if (brouillons[id]) { delete brouillons[id]; garderBrouillons(); } }
   function decimal(n) { return n == null ? '' : String(Number(n).toFixed(2)).replace('.', ','); }
   function barre(n, total) {
     var pc = total ? Math.round(100 * n / total) : 0;
-    return '<div class="pe-barre' + (total && n >= total ? ' fini' : '') + '" role="progressbar" aria-valuemin="0" aria-valuemax="' + total + '" aria-valuenow="' + n + '"><span style="width:' + pc + '%"></span></div>';
+    return '<div class="pe-barre' + (total && n >= total ? ' fini' : '') + '" role="progressbar" aria-label="Avancement" aria-valuemin="0" aria-valuemax="' + total + '" aria-valuenow="' + n + '"><span style="width:' + pc + '%"></span></div>';
   }
 
   window.FJP_VUES.pesee = function () {
@@ -121,9 +133,9 @@
         var somme = cmds.reduce(function (a, c) { return a + Number(c.montant); }, 0);
         return '<div style="display:flex;align-items:baseline;gap:8px;flex-wrap:wrap"><h1 style="font-size:20px;margin:0;flex-grow:1">Commandes</h1>' +
           '<b style="font-size:17px">' + cmds.length + ' commande' + (cmds.length > 1 ? 's' : '') + ' · ' + prix(somme) + (ouverte || validees < cmds.length ? ' (estimé)' : '') + '</b></div>' +
-          '<p style="margin:4px 0 0;color:var(--texte-doux);font-size:14px">' + (ouverte
+          '<details class="pe-aide"><summary>Comment faire ?</summary><p style="margin:4px 0 0;color:var(--texte-doux);font-size:14px">' + (ouverte
             ? 'Touchez un gourmet pour voir sa commande. Après la clôture, à l’arrivée des fromages : cochez chaque article prêt (pour la coupe, tapez le poids et le prix de la fermière de chaque morceau : le site ajoute la livraison), puis validez pour envoyer le montant exact au gourmet.'
-            : 'Rassemblez les produits de chaque gourmet et cochez chaque article prêt. Pour la coupe, tapez le poids et le prix de la fermière (sans la livraison) de chaque morceau : le site ajoute la livraison. Quand tout est coché, validez : le gourmet reçoit un mail avec le lieu, l’heure et le montant exact à payer.') + '</p>' +
+            : 'Rassemblez les produits de chaque gourmet et cochez chaque article prêt. Pour la coupe, tapez le poids et le prix de la fermière (sans la livraison) de chaque morceau : le site ajoute la livraison. Quand tout est coché, validez : le gourmet reçoit un mail avec le lieu, l’heure et le montant exact à payer.') + '</p></details>' +
           '<div class="pe-global"><div class="pe-prog"><span><b>' + validees + '</b> commande' + (validees > 1 ? 's' : '') + ' validée' + (validees > 1 ? 's' : '') + ' sur ' + cmds.length + '</span><span>' + (cmds.length ? Math.round(100 * validees / cmds.length) : 0) + ' %</span></div>' + barre(validees, cmds.length) + '</div>' +
           '<div class="pe-global"><div class="pe-prog">' + texteProg(totP, totA) + '</div>' + barre(totP, totA) + '</div>';
       }
@@ -192,21 +204,32 @@
           (e > 0 && !(g > 0) ? ' <small>(il manque le poids)</small>' : (g > 0 && !(e > 0) ? ' <small>(il manque le prix)</small>' : ''));
       }
 
+      // « 2 cases sur 6 remplies » : dit clairement que rien n'est encore enregistré
+      function texteManque(l) {
+        var b = brouillons[l.id]; if (!b) return '';
+        function pleins(k) { return (b[k] || []).filter(function (v) { return nombre(v) > 0; }).length; }
+        var po = pleins('poids'), pr = pleins('prix');
+        if (!((po && po < l.quantite) || (pr && pr < l.quantite))) return '';
+        return 'Poids : ' + po + ' sur ' + l.quantite + ' · prix : ' + pr + ' sur ' + l.quantite + '. Gardé sur cet appareil, enregistré quand tous les morceaux seront remplis.';
+      }
       function saisie(l, bloque) {
+        var br = !bloque && brouillons[l.id];
+        if (br && (br.poids || []).length !== l.quantite) br = null; // la quantité a changé depuis
         var h = '<div class="pe-saisie">';
         var phPrix = decimal(l.portion.prix_kg != null ? l.portion.prix_kg * l.poids_g / 1000 : l.prix_unitaire);
         for (var i = 0; i < l.quantite; i++) {
           var g = l.poids_reels && l.poids_reels[i] ? l.poids_reels[i] : '';
           var e = l.prix_reels && l.prix_reels[i] != null ? decimal(l.prix_reels[i]) : '';
+          if (br) { g = br.poids[i] || ''; e = (br.prix || [])[i] || ''; }
           var nomM = esc(l.portion.offre.produit.nom) + (l.quantite > 1 ? ', morceau ' + (i + 1) : '');
           h += '<div class="pe-morceau">' + (l.quantite > 1 ? '<b class="pe-num">Morceau ' + (i + 1) + '</b>' : '') +
-            '<label>Poids<input type="text" inputmode="numeric" autocomplete="off" data-ligne="' + l.id + '" data-i="' + i + '" data-k="poids" value="' + g + '" placeholder="' + l.poids_g + '"' +
+            '<label>Poids<input type="text" inputmode="numeric" autocomplete="off" data-ligne="' + l.id + '" data-i="' + i + '" data-k="poids" value="' + esc(g) + '" placeholder="' + l.poids_g + '"' +
             (bloque ? ' disabled' : '') + ' aria-label="Poids en grammes : ' + nomM + '"> g</label>' +
-            '<label>Prix fermière<input type="text" inputmode="decimal" autocomplete="off" data-ligne="' + l.id + '" data-i="' + i + '" data-k="prix" value="' + e + '" placeholder="' + phPrix + '"' +
+            '<label>Prix fermière<input type="text" inputmode="decimal" autocomplete="off" data-ligne="' + l.id + '" data-i="' + i + '" data-k="prix" value="' + esc(e) + '" placeholder="' + phPrix + '"' +
             (bloque ? ' disabled' : '') + ' aria-label="Prix de la fermière en euros, sans la livraison : ' + nomM + '"> €</label>' +
             '<span class="pe-avec" id="avec-' + l.id + '-' + i + '" aria-live="polite">' + texteAvec(l, nombre(g), nombre(e)) + '</span></div>';
         }
-        h += '</div><p style="margin:2px 0 6px;font-size:12px;color:var(--texte-doux)">Poids et prix écrits par la fermière (sans la livraison) : le site ajoute la livraison.</p>';
+        h += '</div><p class="pe-manque" id="manque-' + l.id + '" role="status">' + (bloque ? '' : texteManque(l)) + '</p><p style="margin:2px 0 6px;font-size:12px;color:var(--texte-doux)">Poids et prix écrits par la fermière (sans la livraison) : le site ajoute la livraison.</p>';
         return h;
       }
 
@@ -300,7 +323,7 @@
         var poids = liste('poids', true), prixF = liste('prix', false);
         if (poids === undefined || prixF === undefined) return;
         function pareil(a, b) { return JSON.stringify(a) === JSON.stringify(b ? b.map(Number) : null); }
-        if (pareil(poids, t.l.poids_reels) && pareil(prixF, t.l.prix_reels)) return;
+        if (pareil(poids, t.l.poids_reels) && pareil(prixF, t.l.prix_reels)) { oublierBrouillon(ligneId); return; }
         var nouveau = poids && prixF;   // les deux sont remplis : l'article peut être coché
         var corps = { p_ligne_id: ligneId, p_poids: poids, p_prix: prixF };
         FJP.api('rpc/saisir_ligne', { method: 'POST', body: corps }).then(function (r) {
@@ -309,6 +332,7 @@
               deja_validee: 'Commande déjà validée.', poids_ou_prix: 'Poids et prix pas encore enregistrés : la mise à jour de la base (script 24) n’est pas encore faite. Prévenez Gabriel.', prix_fixe: 'Ce produit a un prix fixe.' }[r.erreur] || 'Erreur');
             return;
           }
+          oublierBrouillon(ligneId);
           t.l.poids_reels = corps.p_poids; t.l.prix_reels = corps.p_prix; t.l.prix_final = r.prix_final; t.l.preparee = r.preparee;
           t.c.montant = r.montant;
           var p = document.getElementById('prix-' + ligneId); if (p) p.textContent = r.prix_final != null ? prix(r.prix_final) : '—';
@@ -360,6 +384,8 @@
         var s2 = document.getElementById('avec-' + inp.dataset.ligne + '-' + inp.dataset.i);
         function v(k) { var x = app.querySelector('input[data-ligne="' + inp.dataset.ligne + '"][data-i="' + inp.dataset.i + '"][data-k="' + k + '"]'); return x ? nombre(x.value) : 0; }
         if (s2) s2.innerHTML = texteAvec(t.l, v('poids'), v('prix'));
+        noterBrouillon(app, t.l.id);
+        var mq = document.getElementById('manque-' + t.l.id); if (mq) mq.textContent = texteManque(t.l);
       };
       app.onchange = function (e) {
         var inp = e.target.closest('input[data-ligne]');

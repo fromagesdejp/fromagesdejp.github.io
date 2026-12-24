@@ -56,7 +56,7 @@
       method: 'POST',
       headers: { 'apikey': C.supabaseKey, 'Content-Type': 'application/json' },
       body: JSON.stringify(corps)
-    }).then(function (r) { return r.json().then(function (j) { return { ok: r.ok, j: j }; }); });
+    }).then(function (r) { return r.json().then(function (j) { return { ok: r.ok, statut: r.status, j: j }; }); });
   }
   function garderSession(j) {
     session = {
@@ -69,7 +69,8 @@
   function rafraichir() {
     if (!session || !session.refresh_token) return Promise.reject(new Error('non connecté'));
     return auth('token?grant_type=refresh_token', { refresh_token: session.refresh_token }).then(function (r) {
-      if (!r.ok) throw new Error('session expirée');
+      // Seul un vrai refus déconnecte ; une panne du serveur laisse la session en place
+      if (!r.ok) throw new Error(r.statut >= 400 && r.statut < 500 && r.statut !== 429 ? 'session expirée' : 'Le serveur ne répond pas. Réessayez dans un instant.');
       garderSession(r.j);
     });
   }
@@ -151,7 +152,7 @@
     if (vue === 'pesee') vue = 'commandes'; // Commandes et Pesée ne font plus qu'une rubrique
     vueCourante = vue; if (vue !== 'bon' && vue !== 'macommande') stocker('fjp_vue', vue);
     onglets.querySelectorAll('button').forEach(function (b) {
-      if (b.dataset.vue === vue) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
+      if (b.dataset.vue === vue) { b.setAttribute('aria-current', 'page'); onglets.scrollLeft = b.offsetLeft - onglets.offsetLeft - (onglets.clientWidth - b.offsetWidth) / 2; } else b.removeAttribute('aria-current');
     });
     app.innerHTML = '<p class="chargement">Chargement…</p>';
     app.onclick = null; app.onchange = null; app.onkeydown = null;
@@ -917,10 +918,10 @@
       if (aBon) {
         h += '<h2 style="font-size:17px;margin:22px 0 4px">Bas du bon pour la ferme</h2>' +
           '<p style="margin:0 0 10px;font-size:14px;color:var(--texte-doux)">Vos coordonnées, imprimées en bas de chaque bon de commande envoyé à la ferme.</p>' +
-          champ('r-bon-nom', 'Nom', r.bon_nom, 'Ex. M. THIOU Jean-Paul') +
+          champ('r-bon-nom', 'Nom', r.bon_nom, 'Ex. M. DUPONT Jean') +
           champ('r-bon-tel', 'Téléphone', r.bon_telephone) +
           champ('r-bon-adr', 'Adresse de livraison', r.bon_adresse, 'Une ligne par ligne d’adresse. Laisser vide pour ne pas l’imprimer.', true) +
-          champ('r-bon-sig', 'Signature', r.bon_signature, 'Ex. « Amitié, » puis « JP THIOU » à la ligne.', true);
+          champ('r-bon-sig', 'Signature', r.bon_signature, 'Ex. « Amitié, » puis votre nom à la ligne.', true);
       }
       h += '<button class="bouton" type="submit">Enregistrer</button></form>';
       // Admins : les personnes qui ont accès à cette appli
@@ -1015,7 +1016,14 @@
       onglets.hidden = false; btnDeco.hidden = false;
       aller(vueCourante);
       window.dispatchEvent(new Event('fjp-connecte'));
-    }).catch(function () { deconnexion(); });
+    }).catch(function (e) {
+      if (/non connecté|session expirée/.test(e.message)) { deconnexion(); return; }
+      // Pas de réseau ou serveur en panne : on reste connecté et on propose de réessayer
+      qui.textContent = session && session.email || '';
+      app.innerHTML = '<div class="carte"><h1>Pas de connexion</h1><p>L’appli n’arrive pas à joindre le serveur. Vérifiez Internet : vous restez connecté.</p><button class="btn" type="button" id="reessayer">Réessayer</button></div>';
+      document.getElementById('reessayer').onclick = demarrer;
+      window.addEventListener('online', demarrer, { once: true });
+    });
   }
   demarrer();
 })();
